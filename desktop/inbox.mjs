@@ -1,0 +1,166 @@
+import { ImapFlow } from "imapflow";
+import { simpleParser } from "mailparser";
+import nodemailer from "nodemailer";
+import { mailAction } from "./organizer.mjs";
+
+export const providers = {
+  Gmail: "imap.gmail.com",
+  iCloud: "imap.mail.me.com",
+  Yahoo: "imap.mail.yahoo.com",
+  "QQ 邮箱": "imap.qq.com",
+  "163 邮箱": "imap.163.com",
+  "126 邮箱": "imap.126.com",
+  腾讯企业邮箱: "imap.exmail.qq.com",
+  阿里邮箱: "imap.aliyun.com",
+  "自定义 IMAP": "",
+};
+export function normalizeAccount(data) {
+  if (!Object.hasOwn(providers, data.provider)) throw Error("请选择邮件服务");
+  const host = providers[data.provider] || data.host?.trim()?.toLowerCase();
+  const address = String(data.address || "")
+    .trim()
+    .toLowerCase();
+  if (
+    !host ||
+    !/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(host) ||
+    !/^[^<>\s@]+@[^<>\s@]+$/.test(address)
+  )
+    throw Error("请检查 IMAP 地址和邮箱");
+  return { provider: data.provider, host, address };
+}
+export async function connect(account, secret, run) {
+  const client = new ImapFlow({
+    host: account.host,
+    port: 993,
+    secure: true,
+    auth: { user: account.address, pass: secret },
+    logger: false,
+    connectionTimeout: 15000,
+    greetingTimeout: 12000,
+    socketTimeout: 30000,
+    disableAutoIdle: true,
+    tls: { minVersion: "TLSv1.2" },
+  });
+  client.on("error", () => client.close());
+  try {
+    await client.connect();
+    await client.mailboxOpen("INBOX");
+    return await run(client);
+  } catch (e) {
+    if (e instanceof MailError) throw e;
+    if (e.authenticationFailed)
+      throw Error("邮箱认证失败，请检查 IMAP 权限和应用专用密码");
+    throw Error("无法完成邮箱操作，请检查网络、IMAP 地址与服务商授权");
+  } finally {
+    client.close();
+  }
+}
+class MailError extends Error {}
+const addressOf = (rows) => rows?.[0]?.address || "";
+function header(row, validity) {
+  const e = row.envelope || {};
+  return {
+    id: row.uid,
+    validity,
+    subject: e.subject || "(无主题)",
+    received: +(row.internalDate || e.date || 0),
+    sender: [e.from?.[0]?.name, addressOf(e.from)].filter(Boolean).join(" "),
+    flagged: row.flags.has("\\Flagged"),
+    read: row.flags.has("\\Seen"),
+  };
+}
+
+export async function imapAction(client, data, account) {
+  const validity = String(client.mailbox.uidValidity);
+  const { id, op, value } = data;
+  if (op === "list") {
+    if (!client.mailbox.exists) return [];
+    const rows = [];
+    for await (const row of client.fetch(
+      Math.max(1, client.mailbox.exists - 49) + ":*",
+      { uid: true, envelope: true, internalDate: true, flags: true },
+    )) {
+      rows.push(header(row, validity));
+    }
+    return rows.reverse();
+  }
+  if (!Number.isSafeInteger(id) || id < 1 || data.validity !== validity)
+    throw new MailError("邮件列表已变化，请刷新");
+  const query = {
+    uid: true,
+    envelope: true,
+    flags: true,
+    internalDate: true,
+    size: true,
+  };
+  const row = await client.fetchOne(String(id), query, { uid: true });
+  if (!row) throw new MailError("邮件已移动，请刷新");
+  if (op === "read" || op === "flag") {
+    const flag = op === "read" ? "\\Seen" : "\\Flagged";
+    const method = value ? "messageFlagsAdd" : "messageFlagsRemove";
+    await client[method](String(id), [flag], { uid: true });
+    const updated = await client.fetchOne(String(id), query, { uid: true });
+    if (!updated || updated.flags.has(flag) !== value)
+      throw new MailError("标记未保存，请刷新");
+    return header(updated, validity);
+  }
+  if (op === "body" || op === "original") {
+    if (row.size > 8 * 1024 * 1024)
+      throw new MailError("邮件大于 8 MB，请在原邮箱查看");
+    const message = await client.fetchOne(
+      String(id),
+      { source: true },
+      { uid: true },
+    );
+    const parsed = await simpleParser(message.source, {
+      skipImageLinks: true,
+      skipTextToHtml: true,
+    });
+    return {
+      ...header(row, validity),
+      body: (parsed.text || "").slice(0, 60000),
+    };
+  }
+  if (op === "draft") {
+    const folder = (await client.list()).find(
+      (f) => f.specialUse === "\\Drafts" || f.flags?.has("\\Drafts"),
+    );
+    if (!folder) throw new MailError("未发现草稿箱，请在原邮箱回复");
+    const envelope = row.envelope;
+    const to = addressOf(envelope.replyTo) || addressOf(envelope.from);
+    if (!to || !value?.trim()) throw new MailError("请核对收件人和回复内容");
+    const composer = nodemailer.createTransport({
+      streamTransport: true,
+      buffer: true,
+      newline: "unix",
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    });
+    const draft = await composer.sendMail({
+      from: account.address,
+      to,
+      subject: "Re: " + (envelope.subject || ""),
+      inReplyTo: envelope.messageId,
+      references: envelope.messageId,
+      text: value,
+    });
+    if (
+      !(await client.append(folder.path, draft.message, ["\\Draft", "\\Seen"]))
+    )
+      throw new MailError("保存失败，请检查草稿箱");
+    return { saved: true };
+  }
+  throw new MailError("未知邮件操作");
+}
+
+export async function inboxAction(store, safeStorage, data) {
+  if (data.account === "apple") return mailAction(data);
+  const account = store.get(data.account);
+  if (account?.kind !== "account") throw Error("请选择已连接的邮箱");
+  const secret = safeStorage.decryptString(
+    Buffer.from(account.secret, "base64"),
+  );
+  return connect(account, secret, (client) =>
+    imapAction(client, data, account),
+  );
+}

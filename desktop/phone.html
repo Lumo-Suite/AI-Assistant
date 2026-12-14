@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>远程工作</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        max-width: 740px;
+        margin: auto;
+        padding: 20px;
+        font: 16px/1.6 system-ui;
+        color: #192725;
+        background: white;
+      }
+      h1 {
+        font-size: 21px;
+      }
+      p,
+      pre {
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      pre {
+        padding: 10px;
+        font-size: 13px;
+        background: #eff4f2;
+        border-radius: 6px;
+        max-height: 52vh;
+        overflow: auto;
+      }
+      button,
+      textarea {
+        font: inherit;
+        padding: 10px 14px;
+        border: 1px solid #ccd7d3;
+        border-radius: 6px;
+        background: white;
+      }
+      button {
+        cursor: pointer;
+      }
+      textarea {
+        width: 100%;
+        margin-bottom: 10px;
+      }
+      button.primary {
+        color: white;
+        background: #12684f;
+      }
+      small {
+        color: #60716c;
+      }
+      h1,
+      h3 {
+        overflow-wrap: anywhere;
+      }
+      .added,
+      .removed {
+        display: block;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .added {
+        background: #d9f4e3;
+        color: #075b36;
+      }
+      .removed {
+        background: #fce4e0;
+        color: #912d23;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="project">远程工作</h1>
+    <p id="status">正在请求配对</p>
+    <button hidden id="retry">重新连接</button>
+    <main hidden id="work">
+      <form id="form">
+        <textarea
+          required
+          id="text"
+          rows="4"
+          maxlength="8000"
+          placeholder="输入项目任务"
+        ></textarea
+        ><button class="primary">提交任务</button>
+      </form>
+      <button hidden id="stop">取消任务</button>
+      <p id="task"></p>
+      <small id="steps"></small>
+      <section id="review" hidden>
+        <h3 id="filename"></h3>
+        <pre id="diff"></pre>
+        <button id="accept" class="primary">允许本次写入</button>
+        <button id="reject">拒绝</button>
+      </section>
+      <p id="result"></p>
+      <p id="changes"></p>
+      <button id="verify">运行项目测试</button>
+      <pre id="verification" hidden></pre>
+    </main>
+    <script>
+      const el = (id) => document.getElementById(id);
+      let session = sessionStorage.getItem("session"),
+        approval,
+        revision = -1,
+        taskId,
+        refreshing = false,
+        sending = false,
+        disconnected = false;
+      const draftKey = "project-draft";
+      const pendingKey = "pending-action";
+      async function request(path, data = {}) {
+        const response = await fetch("/" + path, {
+          method: "POST",
+          signal: AbortSignal.timeout(path === "pair" ? 300000 : 12000),
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + session,
+          },
+          body: JSON.stringify(data),
+        });
+        const state = await response.json();
+        if (!response.ok)
+          throw Object.assign(Error(state.error), { status: response.status });
+        return state;
+      }
+      function render(s) {
+        if (s.unchanged || s.revision < revision) return;
+        revision = s.revision;
+        taskId = s.taskId;
+        const pending = JSON.parse(
+          sessionStorage.getItem(pendingKey) || "null",
+        );
+        if (pending && pending.id === taskId) {
+          if (pending.path === "start" && el("text").value === s.text) {
+            el("text").value = "";
+            sessionStorage.removeItem(draftKey);
+          }
+          sessionStorage.removeItem(pendingKey);
+        }
+        el("work").hidden = false;
+        el("status").textContent = s.status;
+        el("project").textContent = s.project;
+        el("steps").textContent = s.steps.slice(-4).join(" · ");
+        el("task").textContent = s.text;
+        el("result").textContent = s.result;
+        const busy = ["执行中", "等待审批", "测试中", "等待 Mac 确认"].includes(
+          s.status,
+        );
+        el("verify").hidden = busy || s.personal;
+        if (s.personal) el("text").placeholder = "输入问题";
+        el("changes").textContent = s.changes.length
+          ? "已写入 · " + s.changes.join("、")
+          : "";
+        el("verification").hidden = !s.verification;
+        el("verification").textContent = s.verification;
+        el("form").hidden = busy;
+        el("stop").hidden = !busy;
+        el("review").hidden = !s.review;
+        if (s.review && s.review.id !== approval) {
+          approval = s.review.id;
+          el("filename").textContent = s.review.path;
+          const diff = el("diff");
+          diff.replaceChildren();
+          for (const line of s.review.diff.split("\n")) {
+            if (
+              line.startsWith("Index: ") ||
+              /^=+$/.test(line) ||
+              line === "\\ No newline at end of file"
+            )
+              continue;
+            const span = document.createElement("span");
+            span.textContent = line + "\n";
+            span.className = line.startsWith("+")
+              ? "added"
+              : line.startsWith("-")
+                ? "removed"
+                : "";
+            diff.append(span);
+          }
+        }
+      }
+      async function action(path, data = {}) {
+        const poll = path === "status";
+        if (poll) {
+          if (refreshing || sending) return;
+          refreshing = true;
+          data.revision = disconnected ? -1 : revision;
+        } else {
+          if (sending) return;
+          sending = true;
+        }
+        try {
+          const state = await request(path, data);
+          if (poll && sending) return;
+          if (disconnected && state.unchanged) return;
+          disconnected = false;
+          el("retry").hidden = true;
+          render(state);
+        } catch (e) {
+          if (poll && sending) return;
+          disconnected = true;
+          el("retry").hidden = false;
+          el("status").textContent = e.status
+            ? e.message
+            : "网络中断，正在重连";
+        } finally {
+          if (poll) refreshing = false;
+          else sending = false;
+        }
+      }
+      function submit(path) {
+        if (sending) return;
+        const text = path === "start" ? el("text").value : "";
+        if (path === "start" && !text.trim()) return;
+        const old = JSON.parse(sessionStorage.getItem(pendingKey) || "null");
+        const id =
+          old?.path === path && old.text === text
+            ? old.id
+            : crypto.randomUUID();
+        sessionStorage.setItem(pendingKey, JSON.stringify({ id, path, text }));
+        action(path, { id, text });
+      }
+      el("form").onsubmit = (e) => {
+        e.preventDefault();
+        submit("start");
+      };
+      el("verify").onclick = () => submit("verify");
+      el("retry").onclick = () => action("status");
+      el("text").oninput = () =>
+        sessionStorage.setItem(draftKey, el("text").value);
+      el("stop").onclick = () => action("cancel", { id: taskId });
+      el("accept").onclick = () =>
+        action("review", { id: approval, allow: true });
+      el("reject").onclick = () =>
+        action("review", { id: approval, allow: false });
+      async function init() {
+        const code = location.hash.slice(1).split(".")[0];
+        history.replaceState(null, "", "/");
+        if (code) {
+          session = (await request("pair", { code })).session;
+          sessionStorage.setItem("session", session);
+        }
+        if (!session) throw Error("请重新配对");
+        el("text").value = sessionStorage.getItem(draftKey) || "";
+        window.addEventListener("online", () => action("status"));
+        document.addEventListener("visibilitychange", () => {
+          if (!document.hidden) action("status");
+        });
+        await action("status");
+        setInterval(() => {
+          if (!document.hidden) action("status");
+        }, 2500);
+      }
+      init().catch((e) => (el("status").textContent = e.message));
+    </script>
+  </body>
+</html>

@@ -1,0 +1,19 @@
+- name: '@deepseek-ai/dsh-fs-local'
+- name: '@deepseek-ai/dsh-session-projection'
+- name: '@deepseek-ai/dsh-jobs-local'
+- name: '@deepseek-ai/dsh-commands'
+- name: '@deepseek-ai/dsh-token-meter'
+- name: '@deepseek-ai/dsh-sdk-jsonrpc-server'
+- name: '@deepseek-ai/dsh-attachment-local'
+  config:
+    dshHome: !!js process.env.DSH_HOME
+- name: '@deepseek-ai/dsh-working-directory'
+- name: '@deepseek-ai/dsh-tool-registry-native'
+- name: './assistant.mjs'
+- name: './capabilities.mjs'
+- name: '@deepseek-ai/dsh-session-data-persisted'
+- name: '@deepseek-ai/dsh-session-persistence-jsonl'
+  config:
+    root: !!js process.env.DSH_SESSION_ROOT
+    compression: none
+- name: '@deepseek-ai/dsh-session-checkpoint-policy'
