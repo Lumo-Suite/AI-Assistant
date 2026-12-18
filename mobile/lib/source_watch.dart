@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import 'knowledge.dart';
@@ -9,6 +10,7 @@ import 'airport_board.dart';
 import 'daily_alert.dart';
 import 'product_offer.dart';
 import 'memory_store.dart';
+import 'rental_inventory.dart';
 import 'source_reader.dart';
 
 enum Topic {
@@ -18,7 +20,8 @@ enum Topic {
   market('市场'),
   fare('机票'),
   product('商品'),
-  flight('航班动态');
+  flight('航班动态'),
+  rental('租车');
 
   const Topic(this.label);
   final String label;
@@ -43,6 +46,58 @@ class Bulletin {
 
 class SourceWatch {
   SourceWatch(this.topic, this.label, this.url, this.keywords);
+  factory SourceWatch.rental(
+    RentalCar car,
+    RentalInventory inventory,
+    DateTime now,
+  ) {
+    final w = SourceWatch(
+      Topic.rental,
+      '${car.city.label} · ${car.model}',
+      car.web,
+      const [],
+    )..city = car.city;
+    if (!inventory.cars.contains(car)) throw const FormatException('车辆不在本次查询中');
+    w.updateRental(inventory, now);
+    return w;
+  }
+  RentalCity? city;
+  num? daily;
+  DateTime? rentalStamp;
+  void updateRental(RentalInventory inventory, DateTime now) {
+    if (inventory.city != city ||
+        !inventory.current(now) ||
+        rentalStamp != null && inventory.stamp.isBefore(rentalStamp!)) {
+      throw const FormatException('车辆数据已过期，请重新查询');
+    }
+    final car = inventory.cars.where((c) => c.web == url).singleOrNull;
+    if (car != null && '${car.city.label} · ${car.model}' != label) {
+      throw const FormatException('车型已变化，请重新核对');
+    }
+    final next = car?.daily;
+    final old = daily;
+    if (success == null || next != old) {
+      final item = Observation(
+        next?.toString() ?? 'none',
+        next == null ? '本次列表未见该车' : '日均租金 ${city!.currency} $next',
+        [
+          if (success != null && old == null) '重新出现',
+          if (old != null && next != null)
+            '${next < old ? "降价" : "涨价"} ${city!.currency} ${(next - old).abs().toStringAsFixed(2)}',
+          '具体日期与费用请向 Getaround 核实',
+        ].join(' · '),
+        url.toString(),
+        inventory.stamp.toLocal().toString().substring(0, 16),
+      );
+      history.insert(0, Bulletin(item, now, success != null));
+      if (history.length > 50) history.removeLast();
+    }
+    rentalStamp = inventory.stamp;
+    daily = next;
+    checked = success = now;
+    failure = null;
+  }
+
   SourceWatch.airport(HongKongFlight flight, String link)
     : topic = Topic.flight,
       label = flight.label,
@@ -110,6 +165,7 @@ class SourceWatch {
     String filter,
   ) {
     if (topic == Topic.flight) throw const FormatException('请从行程订单添加航班');
+    if (topic == Topic.rental) throw const FormatException('请从租车比价添加车辆');
     if (topic == Topic.fare) throw const FormatException('请使用机票监测');
     if (topic == Topic.product && name.trim().isEmpty) {
       throw const FormatException('请填写比价组名称');
@@ -150,6 +206,11 @@ class SourceWatch {
             List<String>.from(data['keywords']),
           );
     w.paused = row.archived;
+    if (topic == Topic.rental) {
+      w.city = RentalCity.values.byName(data['city']);
+      w.daily = data['daily'];
+      w.rentalStamp = DateTime.parse(data['rentalStamp']);
+    }
     if (data['report'] != null) w.report = FlightReport.from(data['report']);
     if (data['product'] != null) w.product = ProductOffer.from(data['product']);
     if (w.fare != null) {
@@ -171,6 +232,11 @@ class SourceWatch {
   Memory save([Memory? row]) {
     final value = jsonEncode({
       'topic': topic.name,
+      if (city != null) ...{
+        'city': city!.name,
+        'daily': daily,
+        'rentalStamp': rentalStamp!.toIso8601String(),
+      },
       if (airport != null) ...{
         'airport': airport,
         'report': report,
@@ -194,7 +260,11 @@ class SourceWatch {
     });
     return row?.change(body: value, archived: paused) ??
         Memory(
-          id: tripLink == null ? null : 'flight-$tripLink',
+          id: city != null
+              ? 'rental-${sha256.convert(utf8.encode(url.toString()))}'
+              : tripLink == null
+              ? null
+              : 'flight-$tripLink',
           subject: Subject.web,
           title: label,
           body: value,
@@ -228,8 +298,25 @@ class SourceWatch {
     checked = success = now;
   }
 
-  Future<void> check(http.Client client, DateTime now) async {
+  Future<void> check(
+    http.Client client,
+    DateTime now, {
+    Map<RentalCity, Future<RentalInventory>>? rentals,
+    DateTime Function()? clock,
+  }) async {
     try {
+      if (city case final location?) {
+        final inventory = await (rentals ?? {}).putIfAbsent(
+          location,
+          () => fetchRentals(
+            client,
+            location,
+            clock: clock ?? () => now,
+          ).timeout(const Duration(seconds: 20)),
+        );
+        updateRental(inventory, clock?.call() ?? now);
+        return;
+      }
       if (airport case final flight?) {
         if (!flight.active(now)) return;
         final next = await flight
@@ -419,6 +506,7 @@ Future<bool> checkSources({
     );
   var ok = true;
   var notify = false;
+  final rentals = <RentalCity, Future<RentalInventory>>{};
   for (final row in queue) {
     if (background && elapsed.elapsed > const Duration(seconds: 8)) break;
     if (!(await db.read()).any(
@@ -430,7 +518,12 @@ Future<bool> checkSources({
     try {
       final w = due[row]!;
       final before = w.report?.key;
-      await w.check(client, clock ?? DateTime.now());
+      await w.check(
+        client,
+        clock ?? DateTime.now(),
+        rentals: rentals,
+        clock: clock == null ? DateTime.now : () => clock,
+      );
       await db.write(row, w.save(row));
       if (w.airport != null &&
           w.report?.key != before &&

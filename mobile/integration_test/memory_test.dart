@@ -16,6 +16,7 @@ import 'package:ai_assistant/flight_link.dart';
 import 'package:ai_assistant/morning.dart';
 import 'package:ai_assistant/travel_weather.dart';
 import 'package:ai_assistant/transfer_booking.dart';
+import 'package:ai_assistant/hotel_booking.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:ai_assistant/care.dart';
@@ -34,6 +35,108 @@ import 'package:sqflite/sqflite.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'concurrent hotel orders and lost confirmation leave one encrypted pending receipt',
+    (tester) async {
+      final name = 'test.hotel.${DateTime.now().microsecondsSinceEpoch}';
+      final path = '${await getDatabasesPath()}/$name.db';
+      final stay = HotelStay('PAR', '2090-06-02', '2090-06-04', 'Europe/Paris');
+      final guest = HotelGuest(
+        'Alex',
+        'Sample',
+        'alex@example.org',
+        '+33123456789',
+      );
+      final result = {
+        'available': true,
+        'hotel': {'hotelId': 'ADPAR001', 'name': 'Hotel Alpha'},
+        'offers': [
+          {
+            'id': 'OFFER1',
+            'room': {'type': 'ROH'},
+            'checkInDate': stay.arrival,
+            'checkOutDate': stay.departure,
+            'guests': {'adults': 1},
+            'price': {'currency': 'EUR', 'total': '201.90'},
+            'policies': {
+              'paymentType': 'HOLDTIME',
+              'holdTime': {'deadline': '2090-06-02T18:00:00'},
+              'cancellations': [
+                {'type': 'FULL_STAY'},
+              ],
+            },
+          },
+        ],
+      };
+      var sent = 0;
+      final client = MockClient((request) async {
+        expect(request.url.host, 'test.api.amadeus.com');
+        if (request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'data': request.url.path.endsWith('OFFER1') ? result : [result],
+            }),
+            200,
+          );
+        }
+        sent++;
+        throw const SocketException('lost reply');
+      });
+      Future<void> checkout() async {
+        final api = HotelBooking(client, DeviceMemoryStore(name: name));
+        final rate = (await api.search(stay, {
+          'ADPAR001',
+        }, 'demo-token')).single;
+        try {
+          await api.reserve(
+            rate,
+            [guest],
+            'agent@example.org',
+            'demo-token',
+            confirm: (_) async => true,
+          );
+          fail('expected unconfirmed order');
+        } on FormatException catch (e) {
+          expect(e.message, anyOf(contains('结果待核实'), contains('已有提交记录')));
+        } on DatabaseException catch (e) {
+          expect(e.isUniqueConstraintError(), isTrue);
+        }
+      }
+
+      try {
+        await Future.wait([checkout(), checkout()]);
+        expect(sent, 1);
+        final db = await openDatabase(path);
+        final raw = (await db.query('records')).single;
+        expect(
+          utf8.decode(raw['payload'] as List<int>, allowMalformed: true),
+          isNot(contains('OFFER1')),
+        );
+        await db.close();
+        await checkout();
+        expect(sent, 1);
+        final record = (await DeviceMemoryStore(name: name).read()).single;
+        expect(record.allowed, isFalse);
+        expect(() => hotelDraft(record), throwsFormatException);
+        for (final secret in [
+          'demo-token',
+          guest.phone,
+          guest.email,
+          'agent@example.org',
+        ]) {
+          expect(jsonEncode(record), isNot(contains(secret)));
+        }
+      } finally {
+        client.close();
+        await deleteDatabase(path);
+        await const FlutterSecureStorage(
+          iOptions: IOSOptions(
+            accessibility: KeychainAccessibility.unlocked_this_device,
+          ),
+        ).delete(key: name);
+      }
+    },
+  );
   testWidgets(
     'confirmed transfer cancellation persists on reopen without duplicate history',
     (tester) async {

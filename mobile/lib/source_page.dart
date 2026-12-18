@@ -210,6 +210,8 @@ class _SourcePageState extends State<SourcePage> {
       [
         '${w.topic.label} · ${w.paused ? "已暂停" : "未读 ${w.unread}"}',
         if (w.fare != null) w.fareStatus,
+        if (w.city != null && w.history.isNotEmpty)
+          '上次查询 · ${w.history.first.item.title}',
         if (w.airport != null) w.flightSummary(DateTime.now()),
         if (w.product case final offer?)
           '${w.url.host} · ${w.failure == null ? "" : "上次报价 "}${offer.label}',
@@ -476,7 +478,7 @@ class _NewWatchState extends State<_NewWatch> {
           initialValue: topic,
           items: [
             for (final t in Topic.values.where(
-              (t) => t != Topic.fare && t != Topic.flight,
+              (t) => t != Topic.fare && t != Topic.flight && t != Topic.rental,
             ))
               DropdownMenuItem(value: t, child: Text(t.label)),
           ],

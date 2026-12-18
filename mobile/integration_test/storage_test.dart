@@ -17,6 +17,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import 'released_formats.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   late String name;
@@ -44,6 +46,53 @@ void main() {
     await PersonalStorage.secure.delete(key: '$name.key.1');
     await PersonalStorage.secure.delete(key: '$name.key.2');
   });
+  for (final sample in releasedFormats) {
+    testWidgets('Beta ${sample.versions} rollback, migrate and reopen', (
+      t,
+    ) async {
+      final old = {Agenda.key: sample.agenda, ledgerKey: sample.ledger};
+      for (final pair in old.entries) {
+        await prefs.setString('$name${pair.key}', pair.value);
+        await expectLater(
+          storage(fail: true).getString(pair.key),
+          throwsStateError,
+        );
+        expect(await prefs.getString('$name${pair.key}'), pair.value);
+        expect(await storage().versions(pair.key), isEmpty);
+      }
+      final api = storage();
+      for (final pair in old.entries) {
+        expect(await api.getString(pair.key), pair.value);
+        expect(await prefs.getString('$name${pair.key}'), isNull);
+        final versions = await api.versions(pair.key);
+        expect(versions.map((v) => v.action), ['migration', 'backup']);
+        final preview = await api.preview(pair.key, versions.last.id);
+        expect(preview.current, preview.target);
+        if (pair.key == ledgerKey) {
+          expect(preview.target, (
+            records: sample.count,
+            balance: 484550,
+            positions: 2,
+          ));
+        } else {
+          expect(preview.target.records, 2);
+        }
+      }
+      await (await api.open()).close();
+      final reopened = storage();
+      final agenda = Agenda(reopened);
+      await agenda.read();
+      expect(agenda.entries.map((e) => e.done), [false, true]);
+      await agenda.replace(agenda.entries);
+      expect(
+        jsonDecode((await reopened.getString(Agenda.key))!),
+        jsonDecode(sample.agenda),
+      );
+      final book = Book.decode((await reopened.getString(ledgerKey))!);
+      expect(book.netWorth, 484550);
+      expect(jsonDecode(jsonEncode(book)), jsonDecode(sample.ledger));
+    });
+  }
   testWidgets('health summary file opens after recipient key reload', (
     t,
   ) async {

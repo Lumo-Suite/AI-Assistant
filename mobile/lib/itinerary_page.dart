@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'itinerary.dart';
+import 'hotel_booking_page.dart';
+import 'hotel_booking.dart';
 import 'reservation_mail.dart';
+import 'rental_page.dart';
 import 'airport_board.dart';
 import 'flight_link.dart';
 import 'library_page.dart' show supportsLibrary;
@@ -135,10 +138,12 @@ class _ItineraryPageState extends State<ItineraryPage> {
           .where(
             (r) =>
                 r.current.kind == draft.kind &&
-                (draft.fields[transferOrderKey] == null ||
-                    r.current[transferOrderKey].isEmpty ||
-                    r.current[transferOrderKey] ==
-                        draft.fields[transferOrderKey]) &&
+                [transferOrderKey, hotelOrderKey].every(
+                  (key) =>
+                      draft.fields[key] == null ||
+                      r.current[key].isEmpty ||
+                      r.current[key] == draft.fields[key],
+                ) &&
                 r.current['订单号'] == draft.fields['订单号'],
           )
           .toList();
@@ -355,6 +360,49 @@ class _ItineraryPageState extends State<ItineraryPage> {
               padding: const EdgeInsets.fromLTRB(18, 6, 18, 32),
               children: [
                 if (busy) const LinearProgressIndicator(),
+                if (pending.isEmpty && error == null && supportsLibrary)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(LucideIcons.carFront),
+                    title: const Text('租车比价'),
+                    trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                    onTap: busy
+                        ? null
+                        : () async {
+                            final draft = await Navigator.push<OrderDraft>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => RentalPage(
+                                  store: flights,
+                                  schedule: widget.schedule,
+                                ),
+                              ),
+                            );
+                            if (mounted && draft != null) {
+                              await edit(draft: draft);
+                            }
+                          },
+                  ),
+                if (pending.isEmpty && error == null && supportsLibrary)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(LucideIcons.hotel),
+                    title: const Text('酒店房价与预订'),
+                    trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                    onTap: busy
+                        ? null
+                        : () async {
+                            final draft = await Navigator.push<OrderDraft>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const HotelBookingPage(),
+                              ),
+                            );
+                            if (mounted && draft != null) {
+                              await edit(draft: draft);
+                            }
+                          },
+                  ),
                 if (pending.isEmpty && error == null && supportsLibrary)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -602,7 +650,9 @@ class _LegEditorState extends State<LegEditor> {
       enabled:
           !busy &&
           !(name == '订单号' &&
-              (widget.old != null || values.containsKey(transferOrderKey))),
+              (widget.old != null ||
+                  values.containsKey(transferOrderKey) ||
+                  values.containsKey(hotelOrderKey))),
       onChanged: (v) => values[name] = v,
       maxLength: name == '来源' ? 2048 : 300,
       decoration: InputDecoration(
@@ -678,7 +728,8 @@ class _LegEditorState extends State<LegEditor> {
                   onChanged:
                       busy ||
                           widget.old != null ||
-                          values.containsKey(transferOrderKey)
+                          values.containsKey(transferOrderKey) ||
+                          values.containsKey(hotelOrderKey)
                       ? null
                       : (v) => setState(() {
                           kind = v!;
