@@ -85,6 +85,12 @@
 
 ## 实施记录
 
+### 移动 Beta 63
+
+- 20.1 新增 Gmail API 只读账单导入，Android 使用 Google Play Services，Apple 复用 Google 客户端回调配置。单独请求 gmail.readonly，核对邮箱后查近 90 天最多 10 封候选邮件，仅下载用户勾选的原文，复用 EML 附件解析、重复检查和入账预览。此授权不用于后台任务。现有 IMAP 后台流程保持独立。
+- 静态检查和 360 项 Flutter 测试通过。Gmail 五项使用模拟 HTTP 响应，覆盖 320 像素宽屏幕确认、原文选择、拒绝重定向、撤权、编号不一致、过大邮件和后台清理。未建立对真实邮箱的访问或发送邮件，Apple 构建的 Google 回调仍为未配置状态。
+- 已生成 Android 测试签名 APK、iOS 未签名设备版、iOS 模拟器版和 macOS 配套应用。Android 版本 63、资源、三架构原生库及 v2 签名通过，APK SHA-256 为 `775ab7c6da47b4fd3581a9033cd0d9d39f2bacce6000d7ad5fffd0db96ba07c7`。Apple 三份压缩包校验通过，iPhone 17 Pro 模拟器安装并启动构建号 63。已恢复默认 SDK。
+
 ### 独立项目服务器
 
 - 23.1 新增 [Node.js 项目服务器](../desktop/project-server.mjs)，复用 DSH、HTTPS 指纹配对、任务排队、取消、文件差异审批、测试和构建产物核验。在指定内网接口上仅授权一个项目和一台设备，终端逐次批准配对、测试和构建。正常退出清理临时会话，不保存跨进程恢复记录。手机端继续使用电脑配对入口。

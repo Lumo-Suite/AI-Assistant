@@ -20,8 +20,9 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 class OfficeCalendar(private val activity: MainActivity) : MethodChannel.MethodCallHandler {
-    private val scopes = listOf("calendar.calendarlist.readonly", "calendar.events.readonly")
+    private val calendarScopes = listOf("calendar.calendarlist.readonly", "calendar.events.readonly")
         .map { "https://www.googleapis.com/auth/$it" }
+    private var scopes = calendarScopes
     private var login: MethodChannel.Result? = null
     private val google = activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { response ->
         val grant = runCatching {
@@ -34,14 +35,15 @@ class OfficeCalendar(private val activity: MainActivity) : MethodChannel.MethodC
         val callback = login ?: return
         login = null
         if (grant == null || grant.accessToken.isNullOrBlank() || !grant.grantedScopes.containsAll(scopes)) {
-            callback.error("authorization", "未获得 Google 日历只读权限", null)
+            callback.error("authorization", "未获得 Google 只读权限", null)
         } else {
             callback.success(grant.accessToken)
         }
     }
 
-    private fun authorizeGoogle(result: MethodChannel.Result) {
+    private fun authorizeGoogle(result: MethodChannel.Result, requested: List<String>) {
         if (login != null) return result.error("busy", "正在申请授权", null)
+        scopes = requested
         login = result
         try {
             val request = AuthorizationRequest.builder().setRequestedScopes(scopes.map { Scope(it) }).build()
@@ -71,7 +73,8 @@ class OfficeCalendar(private val activity: MainActivity) : MethodChannel.MethodC
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val allowed = activity.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
         when (call.method) {
-            "googleCalendar" -> authorizeGoogle(result)
+            "googleCalendar" -> authorizeGoogle(result, calendarScopes)
+            "gmailRead" -> authorizeGoogle(result, listOf("https://www.googleapis.com/auth/gmail.readonly"))
             "access" -> {
                 if (allowed || call.arguments != true) return result.success(allowed)
                 if (pending != null) return result.error("busy", "正在申请授权", null)

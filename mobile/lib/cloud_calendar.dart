@@ -17,6 +17,25 @@ enum CalendarProvider {
   final String label, permissions;
 }
 
+const googleEndpoints = AuthorizationServiceConfiguration(
+  authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenEndpoint: 'https://oauth2.googleapis.com/token',
+);
+
+Future<({String id, String redirect})> googleAppleClient() async {
+  final scheme = await officeChannel.invokeMethod<String>(
+    'googleCalendarScheme',
+  );
+  final suffix = RegExp(
+    r'^com\.googleusercontent\.apps\.([0-9]+-[a-zA-Z0-9_-]+)$',
+  ).firstMatch(scheme ?? '')?.group(1);
+  if (suffix == null) throw const FormatException('当前构建尚未配置 Google 应用 ID');
+  return (
+    id: '$suffix.apps.googleusercontent.com',
+    redirect: '$scheme:/oauthredirect',
+  );
+}
+
 Future<CloudCalendar> connectCalendar(CalendarProvider provider) async {
   final google = provider == CalendarProvider.google;
   String? token;
@@ -26,17 +45,9 @@ Future<CloudCalendar> connectCalendar(CalendarProvider provider) async {
     } else {
       var id = microsoftClientId, redirect = microsoftRedirect;
       if (google) {
-        final scheme = await officeChannel.invokeMethod<String>(
-          'googleCalendarScheme',
-        );
-        final suffix = RegExp(
-          r'^com\.googleusercontent\.apps\.([0-9]+-[a-zA-Z0-9_-]+)$',
-        ).firstMatch(scheme ?? '')?.group(1);
-        if (suffix == null) {
-          throw const FormatException('当前构建尚未配置 Google 日历应用 ID');
-        }
-        id = '$suffix.apps.googleusercontent.com';
-        redirect = '$scheme:/oauthredirect';
+        final client = await googleAppleClient();
+        id = client.id;
+        redirect = client.redirect;
       } else if (id.isEmpty) {
         throw const FormatException('当前构建尚未配置 Microsoft 应用 ID');
       }
@@ -47,13 +58,7 @@ Future<CloudCalendar> connectCalendar(CalendarProvider provider) async {
           promptValues: const ['select_account'],
           externalUserAgent:
               ExternalUserAgent.ephemeralAsWebAuthenticationSession,
-          serviceConfiguration: google
-              ? const AuthorizationServiceConfiguration(
-                  authorizationEndpoint:
-                      'https://accounts.google.com/o/oauth2/v2/auth',
-                  tokenEndpoint: 'https://oauth2.googleapis.com/token',
-                )
-              : microsoftEndpoints,
+          serviceConfiguration: google ? googleEndpoints : microsoftEndpoints,
           scopes: google
               ? const [
                   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',

@@ -14,6 +14,8 @@ import 'money_plan.dart';
 import 'portfolio_page.dart';
 import 'household_page.dart';
 import 'mail_progress.dart';
+import 'gmail_page.dart';
+import 'office_calendar.dart' show officeSupported;
 import 'mail_trip_page.dart';
 import 'microsoft_access.dart';
 import 'inbox_page.dart';
@@ -185,6 +187,13 @@ class _LedgerPageState extends State<LedgerPage> {
         if (pending == null || !mounted) return;
         source = pending;
         plan = pending.plan;
+      } else if (action == 'gmail') {
+        final imported = await Navigator.push<ImportPlan>(
+          context,
+          MaterialPageRoute(builder: (_) => const GmailPage()),
+        );
+        if (imported == null || !mounted) return;
+        plan = imported;
       } else if (action == 'mail') {
         final credentials = await mailboxDialog(context);
         if (credentials == null || !mounted) return;
@@ -788,6 +797,11 @@ class _LedgerPageState extends State<LedgerPage> {
                 ),
                 if (!kIsWeb)
                   const PopupMenuItem(value: 'mail', child: Text('从邮箱提取账单')),
+                if (officeSupported)
+                  const PopupMenuItem(
+                    value: 'gmail',
+                    child: Text('Gmail 只读导入'),
+                  ),
                 if (supportsMailSync)
                   const PopupMenuItem(value: 'sync', child: Text('邮箱后台同步')),
                 const PopupMenuDivider(),
