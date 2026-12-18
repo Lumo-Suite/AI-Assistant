@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 
 import 'pairing.dart';
 
-class Transport {
+class Transport implements RemoteClient {
   Transport(this.pair) {
     _client.findProxy = (_) => 'DIRECT';
     _client.connectionTimeout = const Duration(seconds: 6);
@@ -17,7 +17,9 @@ class Transport {
   // Empty trust store. Only the exact certificate from this QR may connect.
   final _client = HttpClient(context: SecurityContext(withTrustedRoots: false));
   String? _session;
+  @override
   void close() => _client.close(force: true);
+  @override
   Future<Map<String, dynamic>> post(
     String path,
     Map<String, dynamic> body,

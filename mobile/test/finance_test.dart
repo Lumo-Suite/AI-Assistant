@@ -8,6 +8,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('mail identity survives replay without dropping identical purchases', () async {
+    Future<List<String>> ids(String id) async {
+      final bytes = utf8.encode(
+        'Message-ID: <$id@example.com>\nSubject: statement\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\n2026-12-17 地铁 -2.00\n2026-12-17 地铁 -2.00\n',
+      );
+      return (await documentImport(
+        bytes,
+        'test.eml',
+      )).rows.map((b) => b.id).toList();
+    }
+
+    final first = await ids('message1');
+    expect(first.toSet(), hasLength(2));
+    expect(await ids('message1'), first);
+    expect(await ids('message2'), isNot(first));
+  });
   test('calendar excludes paused subscriptions and amounts', () {
     final today = DateTime(2026, 12, 15);
     final text = calendarFile([

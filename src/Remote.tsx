@@ -1,9 +1,47 @@
 import { useEffect, useState } from "react";
 import { call, api } from "./api";
-import { FolderOpen, Unplug, Check, X, RefreshCw, Square } from "lucide-react";
+import { GitHub } from "./GitHub";
+import {
+  FolderOpen,
+  FolderPlus,
+  Unplug,
+  Check,
+  X,
+  RefreshCw,
+  Square,
+  Play,
+  Trash2,
+  Undo2,
+} from "lucide-react";
+type Artifact = { path: string; bytes: number; sha256: string };
+const describeArtifact = (a: Artifact) =>
+  a.path + " · " + a.bytes + " B\nSHA-256 · " + a.sha256;
 type Snapshot = {
   addresses: string[];
   connection?: {
+    github: boolean;
+    edits: { id: string; path: string; remove: boolean }[];
+    artifacts: Artifact[];
+    taskId: string | null;
+    queue: { taskId: string; text: string }[];
+    recoveryError: string;
+    deferred: {
+      taskId: string;
+      text: string;
+      started?: boolean;
+      created: number;
+    }[];
+    recent: {
+      artifacts?: Artifact[];
+      taskId: string;
+      status: string;
+      text: string;
+      steps: string[];
+      changes: string[];
+      verification: string;
+      result: string;
+      ended: number;
+    }[];
     project: string;
     device?: string;
     status: string;
@@ -81,6 +119,18 @@ export function Remote() {
             <FolderOpen />
             选择项目并开启配对
           </button>
+          <button
+            disabled={busy || !snapshot.addresses.length}
+            onClick={() =>
+              action("remoteStart", {
+                host: host || snapshot.addresses[0],
+                create: true,
+              })
+            }
+          >
+            <FolderPlus />
+            新建 Node 项目
+          </button>
         </div>
         {!snapshot.addresses.length && (
           <p>未检测到可用的局域网或私人网络地址</p>
@@ -112,8 +162,60 @@ export function Remote() {
           <small>SHA-256 · {connection.fingerprint}</small>
         </>
       )}
+      {connection.recoveryError && (
+        <p role="alert">{connection.recoveryError}</p>
+      )}
+      {connection.deferred.length > 0 && (
+        <h3>待核对任务 · {connection.deferred.length}</h3>
+      )}
+      {connection.deferred.map((job) => (
+        <details key={job.taskId}>
+          <summary className="prose-text">
+            {new Date(job.created).toLocaleString()} ·{" "}
+            {job.started ? "执行中断，可能已有改动" : "排队中断"} ·{" "}
+            {job.text.slice(0, 60)}
+          </summary>
+          <pre className="prose-text">{job.text}</pre>
+          <div className="line wrap">
+            <button
+              disabled={
+                busy ||
+                !connection.device ||
+                [
+                  "执行中",
+                  "构建中",
+                  "等待审批",
+                  "测试中",
+                  "等待 Mac 确认",
+                ].includes(connection.status)
+              }
+              title={connection.device ? "核对后重新执行" : "等待设备配对"}
+              onClick={() => action("remoteRecover", { id: job.taskId })}
+            >
+              <Play />
+              重新执行
+            </button>
+            <button
+              disabled={busy}
+              title="丢弃恢复记录"
+              onClick={() =>
+                action("remoteRecover", { id: job.taskId, discard: true })
+              }
+            >
+              <Trash2 />
+              丢弃记录
+            </button>
+          </div>
+        </details>
+      ))}
       <p className="prose-text">{connection.text}</p>
-      <small>{connection.steps.slice(-5).join(" · ")}</small>
+      {connection.github && <GitHub key={connection.origin} />}
+      {connection.steps.length > 0 && (
+        <details>
+          <summary>执行日志 · {connection.steps.length}</summary>
+          <pre className="prose-text">{connection.steps.join("\n")}</pre>
+        </details>
+      )}
       {review && (
         <>
           <h2>{review.path}</h2>
@@ -139,10 +241,13 @@ export function Remote() {
           </div>
         </>
       )}
-      {["执行中", "等待审批", "测试中", "等待 Mac 确认"].includes(
+      {["执行中", "等待审批", "测试中", "构建中", "等待 Mac 确认"].includes(
         connection.status,
       ) && (
-        <button onClick={() => action("remoteCancel")}>
+        <button
+          disabled={busy}
+          onClick={() => action("remoteCancel", { id: connection.taskId })}
+        >
           <Square />
           取消任务
         </button>
@@ -154,6 +259,80 @@ export function Remote() {
       {connection.verification && (
         <pre className="prose-text">{connection.verification}</pre>
       )}
+      {connection.artifacts.map((a) => (
+        <pre className="prose-text" key={a.path}>
+          {describeArtifact(a)}
+        </pre>
+      ))}
+      {connection.edits.length > 0 && (
+        <details>
+          <summary>可撤销改动 · {connection.edits.length}</summary>
+          {connection.edits.map((edit, i) => (
+            <div className="line" key={edit.id}>
+              <p className="grow prose-text">
+                {edit.remove ? "移除新建" : "恢复原文"} · {edit.path}
+              </p>
+              <button
+                title="查看撤销差异"
+                disabled={
+                  busy ||
+                  [
+                    "执行中",
+                    "构建中",
+                    "等待审批",
+                    "测试中",
+                    "等待 Mac 确认",
+                  ].includes(connection.status) ||
+                  connection.edits.findIndex((e) => e.path === edit.path) !== i
+                }
+                onClick={() => action("remoteUndo", { id: edit.id })}
+              >
+                <Undo2 />
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+      {connection.queue.length > 0 && (
+        <h3>排队中 · {connection.queue.length}</h3>
+      )}
+      {connection.queue.map((job, index) => (
+        <div className="line" key={job.taskId}>
+          <p className="grow prose-text">
+            {index + 1}. {job.text}
+          </p>
+          <button
+            disabled={busy}
+            title="取消排队"
+            onClick={() => action("remoteCancel", { id: job.taskId })}
+          >
+            <X />
+          </button>
+        </div>
+      ))}
+      {connection.recent.length > 0 && (
+        <h3>本次任务 · {connection.recent.length}</h3>
+      )}
+      {connection.recent.map((job) => (
+        <details key={job.taskId}>
+          <summary className="prose-text">
+            {new Date(job.ended).toLocaleTimeString()} · {job.status} ·{" "}
+            {job.text.slice(0, 60)}
+          </summary>
+          <pre className="prose-text">
+            {[
+              job.text,
+              ...job.steps,
+              job.result,
+              job.verification,
+              ...(job.artifacts ?? []).map(describeArtifact),
+              ...job.changes,
+            ]
+              .filter(Boolean)
+              .join("\n")}
+          </pre>
+        </details>
+      ))}
     </>
   );
 }

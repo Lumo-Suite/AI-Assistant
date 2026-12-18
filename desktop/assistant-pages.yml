@@ -1,0 +1,32 @@
+name: Publish static website
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Approved commit
+        required: true
+        type: string
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: assistant-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.sha == inputs.revision && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: test -f public/index.html && test -z "$(find public -type l -print -quit)"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy

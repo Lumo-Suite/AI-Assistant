@@ -8,6 +8,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:uuid/uuid.dart';
 
 import 'pairing.dart';
+import 'build_feed.dart';
+import 'github_page.dart';
 import 'transport_web.dart' if (dart.library.io) 'transport.dart';
 
 class Conversation {
@@ -33,29 +35,211 @@ class RemotePanel extends StatefulWidget {
     required this.draft,
     required this.saveResult,
     required this.splitResult,
+    this.createClient,
+    this.buildFeed,
+    this.onBuildFailure,
   });
+  final BuildFeed? buildFeed;
+  final VoidCallback? onBuildFailure;
+  final RemoteClient Function(Pairing)? createClient;
   final TextEditingController draft;
   final ValueChanged<String> saveResult, splitResult;
   @override
   State<RemotePanel> createState() => _RemotePanelState();
 }
 
+class _Computer {
+  final draft = TextEditingController();
+  String project = '未连接', address = '', status = '';
+}
+
 class _RemotePanelState extends State<RemotePanel> {
-  Transport? client;
+  final computers = [_Computer()];
+  late _Computer selected = computers.first;
+  @override
+  void initState() {
+    super.initState();
+    fromHome();
+    widget.draft.addListener(fromHome);
+    selected.draft.addListener(toHome);
+  }
+
+  void fromHome() {
+    if (selected.draft.text != widget.draft.text) {
+      selected.draft.value = widget.draft.value;
+    }
+  }
+
+  void toHome() {
+    if (widget.draft.text != selected.draft.text) {
+      widget.draft.value = selected.draft.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.draft.removeListener(fromHome);
+    for (final c in computers) {
+      c.draft.dispose();
+    }
+    super.dispose();
+  }
+
+  void select(_Computer c) {
+    FocusScope.of(context).unfocus();
+    selected.draft.removeListener(toHome);
+    setState(() {
+      if (!computers.contains(c)) computers.add(c);
+      selected = c;
+    });
+    selected.draft.addListener(toHome);
+    toHome();
+  }
+
+  void remove(_Computer c) {
+    if (computers.length == 1) return;
+    if (c == selected) select(computers.firstWhere((other) => other != c));
+    setState(() => computers.remove(c));
+    WidgetsBinding.instance.addPostFrameCallback((_) => c.draft.dispose());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (kIsWeb) return const SizedBox.shrink();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<_Computer>(
+                    value: selected,
+                    isExpanded: true,
+                    onChanged: (c) {
+                      if (c != null) select(c);
+                    },
+                    items: [
+                      for (final (i, c) in computers.indexed)
+                        DropdownMenuItem(
+                          value: c,
+                          child: Text(
+                            [
+                              '${i + 1} · ${c.project}',
+                              if (c.address.isNotEmpty) c.address,
+                              if (c.status.isNotEmpty) c.status,
+                            ].join(' · '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (computers.length > 1 && selected.address.isEmpty)
+                IconButton(
+                  tooltip: '移除未连接设备',
+                  onPressed: () async {
+                    final c = selected;
+                    if (c.draft.text.isNotEmpty &&
+                        await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('移除设备并丢弃草稿？'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('取消'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('确认移除'),
+                                  ),
+                                ],
+                              ),
+                            ) !=
+                            true) {
+                      return;
+                    }
+                    if (mounted && c.address.isEmpty) remove(c);
+                  },
+                  icon: const Icon(LucideIcons.x),
+                ),
+              IconButton(
+                tooltip: '添加电脑',
+                icon: const Icon(LucideIcons.plus),
+                onPressed: () => select(_Computer()),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: computers.indexOf(selected),
+            children: [
+              for (final c in computers)
+                _ComputerPane(
+                  key: ObjectKey(c),
+                  computer: c,
+                  panel: widget,
+                  changed: () {
+                    if (mounted) setState(() {});
+                  },
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ComputerPane extends StatefulWidget {
+  const _ComputerPane({
+    super.key,
+    required this.computer,
+    required this.panel,
+    required this.changed,
+  });
+  final _Computer computer;
+  final RemotePanel panel;
+  final VoidCallback changed;
+  TextEditingController get draft => computer.draft;
+  ValueChanged<String> get saveResult => panel.saveResult;
+  ValueChanged<String> get splitResult => panel.splitResult;
+  @override
+  State<_ComputerPane> createState() => _ComputerPaneState();
+}
+
+class _ComputerPaneState extends State<_ComputerPane> {
+  RemoteClient? client;
+  String device = '';
+  void describe() {
+    widget.computer.project =
+        state['project'] ?? (client == null ? '未连接' : '配对中');
+    widget.computer.status = error.isEmpty ? (state['status'] ?? '') : '连接异常';
+    widget.changed();
+  }
+
   final history = Conversation();
   Map<String, dynamic> state = {};
   String error = '';
   bool pairing = false, posting = false, polling = false;
-  String? pendingId, pendingText;
+  String? pendingId, pendingText, pendingTarget;
   Timer? timer;
   void disconnect() {
+    widget.panel.buildFeed?.disconnect(device);
+    device = '';
     timer?.cancel();
     client?.close();
     client = null;
+    widget.computer.address = '';
     state = {};
     history.clear();
     pairing = posting = polling = false;
-    pendingId = pendingText = null;
+    pendingId = pendingText = pendingTarget = null;
   }
 
   @override
@@ -87,6 +271,7 @@ class _RemotePanelState extends State<RemotePanel> {
       setState(() {
         disconnect();
         error = '';
+        describe();
       });
     }
   }
@@ -109,11 +294,15 @@ class _RemotePanelState extends State<RemotePanel> {
     if (client != null) return;
     try {
       final pair = Pairing.parse(input);
-      final connection = Transport(pair);
+      final connection =
+          widget.panel.createClient?.call(pair) ?? Transport(pair);
       setState(() {
         client = connection;
+        device = pair.fingerprint;
+        widget.computer.address = Uri.parse(pair.origin).authority;
         pairing = true;
         error = '';
+        describe();
       });
       try {
         await connection
@@ -131,6 +320,7 @@ class _RemotePanelState extends State<RemotePanel> {
         setState(() {
           disconnect();
           error = e is RemoteError ? e.message : '配对失败，请检查网络和桌面配对码';
+          describe();
         });
       }
     } on FormatException catch (e) {
@@ -208,18 +398,31 @@ class _RemotePanelState extends State<RemotePanel> {
           (result['revision'] as int) >= (state['revision'] ?? -1)) {
         state = result;
         history.add(state);
-        if (pendingId != null && pendingId == state['taskId']) {
+        if (pendingId != null &&
+            (pendingId == state['taskId'] ||
+                [
+                  ...queue,
+                  ...recent,
+                ].any((job) => job['taskId'] == pendingId))) {
           if (widget.draft.text.trim() == pendingText) widget.draft.clear();
-          pendingId = pendingText = null;
+          pendingId = pendingText = pendingTarget = null;
         }
+      }
+      if (widget.panel.buildFeed?.update(device, state, DateTime.now()) ==
+          true) {
+        widget.panel.onBuildFailure?.call();
       }
       error = '';
     } catch (e) {
       if (!mounted || client != connection || poll && posting) return;
+      widget.panel.buildFeed?.disconnect(device);
       if (e is RemoteError) {
         error = e.message;
         if (e.expired) {
-          setState(disconnect);
+          setState(() {
+            disconnect();
+            describe();
+          });
         }
       } else {
         error = '网络中断，正在重连';
@@ -232,6 +435,7 @@ class _RemotePanelState extends State<RemotePanel> {
           posting = false;
         }
         if (!poll || previous != state || previousError != error) {
+          describe();
           setState(() {});
         }
       }
@@ -328,24 +532,98 @@ class _RemotePanelState extends State<RemotePanel> {
     );
   }
 
-  void submit(bool test) {
-    final text = test ? null : widget.draft.text.trim();
+  void submit(bool test, {String? target}) {
+    final text = test || target != null ? null : widget.draft.text.trim();
     if (text != null && (text.isEmpty || text.length > 8000)) {
       setState(() => error = '请输入 1 至 8000 字的任务');
       return;
     }
-    if (pendingId == null || pendingText != text) {
+    if (pendingId == null || pendingText != text || pendingTarget != target) {
       pendingId = const Uuid().v4();
       pendingText = text;
+      pendingTarget = target;
     }
-    request(test ? 'verify' : 'start', {'id': pendingId, 'text': ?text});
+    request(
+      target != null
+          ? 'build'
+          : test
+          ? 'verify'
+          : 'start',
+      {'target': ?target, 'id': pendingId, 'text': ?text, 'enqueue': true},
+    );
+  }
+
+  List<Map<String, dynamic>> get queue =>
+      (state['queue'] as List? ?? const []).cast<Map<String, dynamic>>();
+  List<Map<String, dynamic>> get recent =>
+      (state['recent'] as List? ?? const []).cast<Map<String, dynamic>>();
+
+  Iterable<String> artifacts(Map<String, dynamic> job) sync* {
+    for (final a in job['artifacts'] ?? const []) {
+      yield "${a['path']} · ${a['bytes']} B\nSHA-256 · ${a['sha256']}";
+    }
+  }
+
+  Future<void> retry(Map<String, dynamic> job) async {
+    final test = job['type'] == 'verify';
+    final current = client;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('重新提交至 ${state['project']}？'),
+        content: Text(
+          [
+            widget.computer.address,
+            job['text'],
+            if ((job['changes'] as List).isNotEmpty)
+              '此前已写入 · ${job['changes'].join('、')}',
+          ].join('\n'),
+        ),
+        scrollable: true,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(LucideIcons.rotateCcw),
+            onPressed: () => Navigator.pop(ctx, true),
+            label: const Text('重新提交'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        current != client ||
+        confirmed != true ||
+        pendingId != null) {
+      return;
+    }
+    if (job['type'] == 'build') {
+      submit(false, target: job['target']);
+      return;
+    }
+    pendingId = const Uuid().v4();
+    pendingText = test ? null : job['text'];
+    await request(test ? 'verify' : 'start', {
+      'id': pendingId,
+      if (!test) 'text': pendingText,
+      'enqueue': true,
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     if (kIsWeb) return const SizedBox.shrink();
     final personal = state['personal'] == true;
-    final busy = ['等待审批', '执行中', '测试中', '等待 Mac 确认'].contains(state['status']);
+    final busy = [
+      '等待审批',
+      '执行中',
+      '测试中',
+      '构建中',
+      '等待 Mac 确认',
+    ].contains(state['status']);
+    final builds = Map<String, String>.from(state['builds'] ?? {});
     final review = state['review'];
     final camera = [
       TargetPlatform.iOS,
@@ -354,6 +632,8 @@ class _RemotePanelState extends State<RemotePanel> {
     ].contains(defaultTargetPlatform);
     final colors = Theme.of(context).colorScheme;
     return ListView(
+      key: ObjectKey(widget.computer),
+      primary: false,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 60),
       children: [
         if (client == null) ...[
@@ -383,6 +663,24 @@ class _RemotePanelState extends State<RemotePanel> {
               onPressed: confirmDisconnect,
             ),
           ),
+          if (!personal && state['github'] == true)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(LucideIcons.gitBranch),
+                label: const Text('GitHub 协作'),
+                onPressed: () {
+                  final paired = client;
+                  if (paired == null) return;
+                  Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => GithubPage(client: paired),
+                    ),
+                  );
+                },
+              ),
+            ),
           if (personal && history.turns.isNotEmpty)
             Align(
               alignment: Alignment.centerLeft,
@@ -421,12 +719,15 @@ class _RemotePanelState extends State<RemotePanel> {
               ),
             ),
           if (state['steps'].isNotEmpty)
-            Text(
-              (state['steps'] as List).reversed
-                  .take(4)
-                  .toList()
-                  .reversed
-                  .join('\n'),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text('执行日志 · ${state['steps'].length}'),
+              subtitle: Text(
+                state['steps'].last,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              children: [SelectableText((state['steps'] as List).join('\n'))],
             ),
           if (review != null) ...[
             const Divider(),
@@ -470,6 +771,23 @@ class _RemotePanelState extends State<RemotePanel> {
             Text("已写入 · ${state['changes'].join('、')}"),
           if (state['verification'] != '')
             SelectableText(state['verification']),
+          for (final info in artifacts(state)) SelectableText(info),
+          for (final (i, job) in queue.indexed)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                '排队 ${i + 1} · ${job['text']}',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                tooltip: '取消排队',
+                icon: const Icon(LucideIcons.x),
+                onPressed: posting
+                    ? null
+                    : () => request('cancel', {'id': job['taskId']}),
+              ),
+            ),
         ],
         const SizedBox(height: 18),
         TextField(
@@ -487,18 +805,88 @@ class _RemotePanelState extends State<RemotePanel> {
           maxLines: 8,
           maxLength: 8000,
         ),
-        if (state.isNotEmpty && !busy) ...[
+        if (state.isNotEmpty &&
+            (!busy ||
+                !personal &&
+                    state.containsKey('queue') &&
+                    queue.length < 10)) ...[
           FilledButton.icon(
             onPressed: posting ? null : () => submit(false),
             icon: const Icon(LucideIcons.send, size: 18),
-            label: Text(personal ? '发送给助理' : '提交任务'),
+            label: Text(
+              personal
+                  ? '发送给助理'
+                  : busy
+                  ? '加入队列'
+                  : '提交任务',
+            ),
           ),
           if (!personal)
             TextButton(
               onPressed: posting ? null : () => submit(true),
-              child: const Text('请求电脑运行项目测试'),
+              child: Text(busy ? '排队运行项目测试' : '请求电脑运行项目测试'),
             ),
+          if (!personal && builds.isNotEmpty)
+            for (final item in builds.entries)
+              OutlinedButton.icon(
+                icon: const Icon(LucideIcons.package),
+                label: Text('${busy ? "排队构建" : "申请构建"} · ${item.value}'),
+                onPressed: posting
+                    ? null
+                    : () => submit(false, target: item.key),
+              ),
         ],
+        if (recent.isNotEmpty)
+          ExpansionTile(
+            title: Text('本次任务 · ${recent.length}'),
+            tilePadding: EdgeInsets.zero,
+            children: [
+              for (final job in recent)
+                ExpansionTile(
+                  key: ValueKey(job['taskId']),
+                  title: Text(
+                    job['text'],
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    "${job['status']} · ${DateTime.fromMillisecondsSinceEpoch(job['ended']).toString().substring(0, 19)}",
+                  ),
+                  tilePadding: EdgeInsets.zero,
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SelectableText(
+                      [
+                            job['text'],
+                            ...job['steps'],
+                            job['result'],
+                            job['verification'],
+                            ...artifacts(job),
+                            ...job['changes'],
+                          ]
+                          .whereType<String>()
+                          .where((s) => s.isNotEmpty)
+                          .join('\n'),
+                    ),
+                    if ([
+                      '失败',
+                      '构建失败',
+                      '测试失败',
+                      '未执行测试',
+                      '已取消',
+                    ].contains(job['status']))
+                      TextButton.icon(
+                        icon: const Icon(LucideIcons.rotateCcw),
+                        onPressed:
+                            posting || pendingId != null || queue.length >= 10
+                            ? null
+                            : () => retry(job),
+                        label: const Text('重试任务'),
+                      ),
+                  ],
+                ),
+            ],
+          ),
       ],
     );
   }

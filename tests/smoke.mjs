@@ -1,10 +1,14 @@
 import { _electron as electron } from "playwright-core";
 import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import executable from "electron";
+import { createHash, randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { openStore } from "../desktop/store.mjs";
 
 const profile = mkdtempSync(join(tmpdir(), "assistant-smoke-"));
 const server = createServer((req, res) => {
@@ -24,7 +28,13 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 async function launch() {
   const app = await electron.launch({
     executablePath: process.argv[2] || executable,
-    args: [...(process.argv[2] ? [] : ["."]), "--user-data-dir=" + profile],
+    args: [
+      ...(process.argv[2] ? [] : ["."]),
+      "--user-data-dir=" + profile,
+      ...(process.env.ASSISTANT_MOCK_KEYCHAIN === "1"
+        ? ["--use-mock-keychain"]
+        : []),
+    ],
     timeout: 15000,
   });
   app.process().stderr.on("data", (data) => {
@@ -127,6 +137,48 @@ try {
   }
   const navigate = async (name) =>
     page.locator("nav").getByText(name, { exact: true }).click();
+  if (process.env.ASSISTANT_SMOKE_GITHUB === "1") {
+    const root = mkdtempSync(join(profile, "github-"));
+    const repo = "Lumo-Suite/AI-Assistant";
+    execFileSync("git", ["init", "-q", root]);
+    execFileSync("git", [
+      "-C",
+      root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/" + repo + ".git",
+    ]);
+    await current.app.evaluate(({ dialog }, root) => {
+      const original = dialog.showOpenDialog;
+      dialog.showOpenDialog = async () => {
+        dialog.showOpenDialog = original;
+        return { canceled: false, filePaths: [root] };
+      };
+    }, root);
+    await navigate("远程工作");
+    await page.getByText("选择项目并开启配对").click();
+    const panel = page.locator(".github-work");
+    await panel.getByText("读取 GitHub").click();
+    await panel
+      .locator("h3")
+      .filter({ hasText: repo })
+      .waitFor({ timeout: 125000 });
+    await panel.getByText(/^远端分支 · /).click();
+    await panel.getByText(/^main · [a-f0-9]{10}$/).waitFor();
+    await panel.getByText("查看运行").click();
+    await panel.getByText(/^最近运行 · /).waitFor({ timeout: 35000 });
+    const title = panel.getByPlaceholder("标题");
+    await title.fill("本地草稿");
+    await panel.getByText("创建草稿 PR", { exact: true }).first().click();
+    assert.equal(await title.inputValue(), "");
+    await panel.getByText("创建 Issue", { exact: true }).first().click();
+    assert.equal(await title.inputValue(), "本地草稿");
+    assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await page.getByText("关闭远程工作").click();
+    await panel.waitFor({ state: "detached" });
+    console.log("GitHub read-only smoke passed");
+  }
   await navigate("旅行");
   await page.getByPlaceholder("目的地城市").fill("东京");
   assert.equal(
@@ -204,7 +256,33 @@ try {
   await page.getByText("生成简报", { exact: true }).click();
   await page.locator("details .prose-text").waitFor();
   await page.screenshot({ path: join(tmpdir(), "assistant-preview.png") });
+  const project = realpathSync(mkdtempSync(join(profile, "restart-")));
+  const payload = await current.app.evaluate(
+    ({ safeStorage }, raw) => {
+      if (!safeStorage.isEncryptionAvailable())
+        throw Error("system encryption unavailable");
+      return safeStorage.encryptString(raw).toString("base64");
+    },
+    JSON.stringify({
+      root: project,
+      version: 1,
+      jobs: [
+        {
+          taskId: randomUUID(),
+          type: "start",
+          text: "中断恢复测试",
+          started: true,
+          created: Date.now(),
+        },
+      ],
+    }),
+  );
   await current.app.close();
+  const db = openStore(join(profile, "assistant"));
+  const id =
+    "remote-pending-" + createHash("sha256").update(project).digest("hex");
+  db.put("remote-pending", { id, payload });
+  db.close();
   current = await launch();
   await current.page.getByText("邮件跟进 · 1").waitFor();
   await current.page.getByTitle("完成跟进").click();
@@ -223,6 +301,39 @@ try {
     .locator(".message.assistant")
     .getByText("测试回复成功")
     .waitFor();
+  await current.app.evaluate(({ dialog }, root) => {
+    const open = dialog.showOpenDialog;
+    dialog.showOpenDialog = async () => {
+      dialog.showOpenDialog = open;
+      return { canceled: false, filePaths: [root] };
+    };
+    const show = dialog.showMessageBox;
+    dialog.showMessageBox = async (...args) => {
+      if (args.at(-1)?.message !== "丢弃这条恢复记录？") return show(...args);
+      dialog.showMessageBox = show;
+      return { response: 1 };
+    };
+  }, project);
+  const restarted = current.page;
+  await restarted.locator("nav").getByText("远程工作", { exact: true }).click();
+  await restarted.getByText("选择项目并开启配对").click();
+  const item = restarted.locator("summary").filter({ hasText: "中断恢复测试" });
+  await item.click();
+  assert.ok(
+    await restarted.getByText("重新执行", { exact: true }).isDisabled(),
+  );
+  await restarted.getByTitle("丢弃恢复记录").click();
+  await item.waitFor({ state: "detached" });
+  await restarted.getByText("关闭远程工作").click();
+  const check = openStore(join(profile, "assistant"));
+  assert.equal(check.get(id), null);
+  check.close();
+  console.log(
+    "Encrypted recovery after restart and discard passed",
+    process.env.ASSISTANT_MOCK_KEYCHAIN === "1"
+      ? "(mock keychain)"
+      : "(system keychain)",
+  );
   console.log(
     "Desktop smoke passed including model settings, chat, pages and relaunch",
   );

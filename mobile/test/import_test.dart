@@ -5,6 +5,40 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('ignore only selected mail rows after confirmation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final date = DateTime(2026, 12, 17);
+    final a = Bill(date, '交通', -200, '公交');
+    final b = Bill(date, '交通', -200, '地铁');
+    ImportPlan? ignored;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImportReview(
+          data: Book([], {}),
+          plan: ImportPlan([a, b], []),
+          onIgnore: (plan) async {
+            ignored = plan;
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('忽略所选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(ignored, isNull);
+    await tester.tap(find.byTooltip('忽略所选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认忽略'));
+    await tester.pumpAndSettle();
+    expect(ignored!.rows.single, a);
+    expect(find.textContaining('地铁'), findsOneWidget);
+    expect(find.textContaining('公交'), findsNothing);
+  });
   test('CSV and TSV handle currency, quotes, status and invalid dates', () {
     final plan = parseStatement(
       '微信支付账单\r\n交易时间,交易对方,收/支,金额(元),当前状态\r\n2026-12-11 12:20:00,"咖啡,面包",支出,"¥1,002.50",支付成功\r\n2026-12-11,工资,收入,10000,交易成功\n2026-02-31,无效,收入,1,交易成功\n2026-12-11,其他,支出,1,交易关闭',

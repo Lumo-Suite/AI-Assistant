@@ -27,6 +27,8 @@ import { connect, normalizeAccount, providers, inboxAction } from "./inbox.mjs";
 import { hotelPage, saveVacation } from "./vacation.mjs";
 import { cityOptions, saveTrip, ticketPage, buildBrief } from "./organizer.mjs";
 import { addresses, startRemote } from "./remote.mjs";
+import { remoteRecovery } from "./remote-recovery.mjs";
+import { createProject } from "./new-project.mjs";
 import { realpath } from "node:fs/promises";
 import { runTurn } from "./harness.mjs";
 
@@ -477,7 +479,15 @@ function start() {
         starting = true;
         try {
           let project = null;
-          if (!data.personal) {
+          if (!data.personal && data.create === true) {
+            const selection = await dialog.showSaveDialog(main, {
+              title: "新建 Node 项目",
+              buttonLabel: "创建并开启配对",
+              defaultPath: join(app.getPath("documents"), "assistant-project"),
+            });
+            if (selection.canceled || !selection.filePath) return;
+            project = await createProject(selection.filePath);
+          } else if (!data.personal) {
             const selection = await dialog.showOpenDialog(main, {
               title: "选择本次远程工作项目",
               properties: ["openDirectory"],
@@ -488,11 +498,41 @@ function start() {
               throw Error("请指定项目目录");
           }
           remote = await startRemote({
+            recovery: project ? remoteRecovery(db, safeStorage, project) : null,
             host: data.host,
             root: project,
             home,
             profile: { ...profile, secret: undefined, key: unlock(profile) },
             changed: () => emit({ type: "remote" }),
+            approveGithub: async (message, detail) => {
+              show();
+              const answer = await dialog.showMessageBox(main, {
+                type: "question",
+                message,
+                detail,
+                buttons: ["取消", "确认"],
+                defaultId: 0,
+                cancelId: 0,
+              });
+              return answer.response === 1;
+            },
+            onComplete: (_project, status) => {
+              if (Notification.isSupported())
+                notify("远程工作", status, { type: "remote" });
+            },
+            approveBuild: async (detail) => {
+              show();
+              const answer = await dialog.showMessageBox(main, {
+                type: "question",
+                message:
+                  "允许在 Mac 执行项目构建并向配对设备返回日志和校验结果？",
+                detail,
+                buttons: ["取消", "运行构建"],
+                defaultId: 0,
+                cancelId: 0,
+              });
+              return answer.response === 1;
+            },
             approveTest: async (detail) => {
               show();
               const answer = await dialog.showMessageBox(main, {
@@ -529,6 +569,33 @@ function start() {
         }
         break;
       }
+      case "remoteRecover": {
+        const instance = remote;
+        const snapshot = instance?.snapshot();
+        const job = snapshot?.deferred.find((j) => j.taskId === data.id);
+        if (!job) throw Error("待恢复任务已变化");
+        const discard = data.discard === true;
+        const answer = await dialog.showMessageBox(main, {
+          type: "question",
+          message: discard ? "丢弃这条恢复记录？" : "在当前配对中重新执行？",
+          detail: [
+            snapshot.project,
+            discard
+              ? "不会撤销已发生的改动。"
+              : "结果将返回当前配对设备 " + snapshot.device,
+            job.started
+              ? "任务曾启动，请先核对项目，防止重复操作。"
+              : "任务上次仍在排队。",
+            job.text,
+          ].join("\n"),
+          buttons: ["取消", discard ? "丢弃记录" : "重新执行"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (answer.response === 1 && remote === instance)
+          instance.recover(job.taskId, discard);
+        break;
+      }
       case "remoteStop":
         remote?.close();
         remote = null;
@@ -536,8 +603,27 @@ function start() {
       case "remoteReview":
         remote?.decide(data.id, data.allow);
         break;
+      case "remoteGithub":
+        if (!remote) throw Error("请先打开远程项目");
+        return remote.collaborate(data);
+      case "remoteUndo":
+        await remote?.undo(data.id, async ({ path, diff, remove }) => {
+          const answer = await dialog.showMessageBox(main, {
+            type: "warning",
+            message:
+              (remove ? "移除本次新建的路径？" : "恢复写入前的文件？") +
+              "\n" +
+              path,
+            detail: diff,
+            buttons: ["取消", "确认撤销"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          return answer.response === 1;
+        });
+        break;
       case "remoteCancel":
-        remote?.cancel();
+        if (typeof data?.id === "string") remote?.cancel(data.id);
         break;
       case "ticket": {
         const target = ticketPage(data);
@@ -831,7 +917,7 @@ function start() {
   app.on("activate", show);
   app.on("before-quit", () => {
     quitting = true;
-    remote?.close();
+    remote?.close({ preserve: true });
     active?.controller.abort("已暂停");
     recording?.kill();
     speaker?.kill();

@@ -2,7 +2,7 @@ class Pairing {
   Pairing._(this.origin, this.code, this.fingerprint);
   final String origin, code, fingerprint;
   factory Pairing.parse(String input) {
-    const invalid = FormatException('请扫描 Beta 6 桌面端的配对码');
+    const invalid = FormatException('请扫描桌面端的有效配对码');
     final uri = Uri.tryParse(input.trim());
     if (uri == null ||
         uri.scheme != 'https' ||
@@ -38,4 +38,9 @@ class RemoteError implements Exception {
   RemoteError(this.message, this.expired);
   final String message;
   final bool expired;
+}
+
+abstract interface class RemoteClient {
+  Future<Map<String, dynamic>> post(String path, Map<String, dynamic> body);
+  void close();
 }

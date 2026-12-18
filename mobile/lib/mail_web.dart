@@ -1,5 +1,20 @@
 import 'statement.dart';
+
+import 'package:enough_mail/mime.dart' show MimeMessage;
+
 import 'mail_progress.dart';
+
+Future<MimeMessage> fetchMessage(
+  MailProgress p,
+  String key,
+  Future<void> Function() checkpoint,
+) => throw UnsupportedError('Web 不支持 IMAP');
+
+Future<String> fetchOriginal(
+  MailProgress p,
+  String key,
+  Future<void> Function() checkpoint,
+) => throw UnsupportedError('Web 不支持 IMAP');
 
 Future<void> fetchIncremental(
   MailProgress p,

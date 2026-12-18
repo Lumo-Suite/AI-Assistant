@@ -209,7 +209,8 @@ class PaymentHistory extends StatelessWidget {
               '${payment.before.name} · ¥${yuan(payment.amount)}',
               if (payment.account != null)
                 '恢复账户余额 ¥${yuan(payment.account!.cents)}',
-              if (payment.created) '删除本次新增的续费支出',
+              if (payment.transfer) '恢复转入前余额 ¥${yuan(payment.before.cents)}',
+              if (payment.created) payment.transfer ? '删除转账手续费' : '删除本次新增的续费支出',
               if (payment.receipt != null && !payment.created) '保留已关联的原始支出',
             ].join('\n'),
           ),
@@ -251,7 +252,9 @@ class PaymentHistory extends StatelessWidget {
                   subtitle: Text(
                     [
                       '${isoDay(p.date)} · ${p.account?.name ?? '未调整资产余额'}',
-                      if (card)
+                      if (p.transfer)
+                        '转入 · 手续费 ¥${yuan(p.fee)}'
+                      else if (card)
                         '还款后待还 ¥${yuan(p.after.outstanding)}'
                       else
                         '${p.created ? '新增支出' : '关联原支出'} · 下次 ${isoDay(p.after.date)}',

@@ -5,10 +5,12 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import QRCode from "qrcode";
 import selfsigned from "selfsigned";
-import { verifyProject } from "./verify.mjs";
+import { verifyProject, diagnose } from "./verify.mjs";
+import { buildProject, buildChoices } from "./build-project.mjs";
 import { runTurn } from "./harness.mjs";
 import { join } from "node:path";
-import { projectTurn } from "./project.mjs";
+import { projectTurn, revertEdit } from "./project.mjs";
+import { githubRepository, githubWorkspace } from "./github.mjs";
 
 export function addresses() {
   return Object.values(networkInterfaces())
@@ -30,11 +32,19 @@ export async function startRemote({
   profile,
   approve,
   approveTest,
+  approveBuild,
+  approveGithub,
+  onComplete,
+  recovery,
   changed,
   run = projectTurn,
   encode = QRCode.toDataURL,
 }) {
   const personal = root === null;
+  const journal = personal ? null : recovery;
+  let deferred = journal?.load() ?? [];
+  let activeJob = null;
+  let recoveryError = "";
   const conversation = randomUUID();
   let resume = false;
   async function ask({ text, signal }) {
@@ -76,9 +86,67 @@ export async function startRemote({
     controller,
     pending,
     origin;
-  const submitted = new Set();
+  const submitted = new Set(deferred.map((job) => job.taskId));
+  const repository =
+    !personal && approveGithub
+      ? await githubRepository(root).catch(() => null)
+      : null;
+  const github = repository
+    ? githubWorkspace({
+        root,
+        approve: approveGithub,
+        notify: (status) => {
+          if (!stopped) onComplete?.(basename(root), status);
+        },
+      })
+    : null;
+  const githubController = new AbortController();
+  async function collaborate(data, phone = false) {
+    if (stopped || !github || (await githubRepository(root)) !== repository)
+      throw Error("GitHub 项目不可用，请重新配对");
+    return github(data, { phone, signal: githubController.signal });
+  }
+  const edits = [];
+  let reverting = false;
+  async function undo(id, approve) {
+    if (stopped || controller || reverting) throw Error("请等待当前任务结束");
+    const edit = edits.find((entry) => entry.id === id);
+    if (!edit || edits.find((entry) => entry.path === edit.path) !== edit)
+      throw Error("请先撤销该路径最近的改动");
+    reverting = true;
+    controller = new AbortController();
+    const { signal } = controller;
+    update({
+      status: "等待 Mac 确认",
+      text: "撤销 · " + edit.path,
+      taskId: randomUUID(),
+      steps: [],
+      result: "",
+      changes: [],
+      artifacts: [],
+      verification: "",
+    });
+    try {
+      await revertEdit({ root, signal, approve }, edit);
+      if (!stopped) edits.splice(edits.indexOf(edit), 1);
+      update({ status: "已撤销", result: edit.path });
+    } catch (error) {
+      update({
+        status: "未撤销",
+        result: signal.aborted ? "" : error.message,
+      });
+    } finally {
+      reverting = false;
+      finish("undo");
+    }
+  }
   const state = {
+    github: Boolean(github),
+    builds: approveBuild && !personal ? await buildChoices(root) : {},
+    artifacts: [],
     taskId: null,
+    queue: [],
+    recent: [],
     revision: 0,
     changes: [],
     verification: "",
@@ -96,6 +164,45 @@ export async function startRemote({
     state.revision++;
     changed();
   }
+  function checkpoint(active, queue, held = deferred) {
+    if (!journal) return;
+    try {
+      journal.save([...held, ...(active ? [active] : []), ...queue]);
+      recoveryError = "";
+    } catch {
+      recoveryError =
+        "恢复记录保存失败，请检查钥匙串和磁盘空间，核对已执行的操作";
+      changed();
+      throw Error(recoveryError);
+    }
+  }
+  function launch(job, remaining, held = deferred) {
+    const active = { ...job, started: true };
+    checkpoint(active, remaining, held);
+    activeJob = active;
+    deferred = held;
+    state.queue = remaining;
+    if (job.type === "verify") void verify(job.taskId);
+    else if (job.type === "build") void build(job.taskId, job.target);
+    else void start(job.text, job.taskId);
+  }
+  function recover(id, discard) {
+    const job = deferred.find((j) => j.taskId === id);
+    if (!job || stopped) throw Error("待恢复任务已变化");
+    const rest = deferred.filter((j) => j !== job);
+    if (discard) {
+      checkpoint(activeJob, state.queue, rest);
+      deferred = rest;
+      changed();
+      return;
+    }
+    if (!session || controller || reverting)
+      throw Error("请先配对并等待当前任务结束");
+    if (job.type === "build" && !Object.hasOwn(state.builds, job.target))
+      throw Error("当前项目不支持该构建目标");
+    if (job.type === "verify" && !approveTest) throw Error("项目测试不可用");
+    launch(job, [], rest);
+  }
   function decide(id, allow) {
     if (!pending || id !== state.review?.id) throw Error("审批已失效");
     const answer = pending;
@@ -103,13 +210,71 @@ export async function startRemote({
     update({ review: null, status: "执行中" });
     answer(allow === true);
   }
-  function cancel() {
+  function remember(job) {
+    if (personal || stopped) return;
+    update({
+      recent: [{ ...job, ended: Date.now() }, ...state.recent].slice(0, 15),
+    });
+  }
+  function cancel(id = state.taskId) {
+    if (id !== state.taskId) {
+      const job = state.queue.find((row) => row.taskId === id);
+      if (!job) return;
+      const remaining = state.queue.filter((row) => row !== job);
+      checkpoint(activeJob, remaining);
+      state.queue = remaining;
+      remember({
+        ...job,
+        status: "已取消",
+        result: "",
+        steps: [],
+        changes: [],
+        verification: "",
+      });
+      return;
+    }
     controller?.abort();
     if (pending) decide(state.review.id, false);
+  }
+  function finish(type, target) {
+    controller = null;
+    const { taskId, status, text, result, steps, changes, verification } =
+      state;
+    const work = type === "start";
+    remember({
+      taskId,
+      status,
+      type,
+      text,
+      target,
+      artifacts: state.artifacts,
+      result: result.slice(0, 32000),
+      steps,
+      changes: work ? changes : [],
+      verification,
+    });
+    if (!stopped && !personal) {
+      try {
+        onComplete?.(state.project, status);
+      } catch {
+        /* Notification delivery must not interrupt the queue. */
+      }
+    }
+    if (stopped) return;
+    activeJob = null;
+    try {
+      const [job, ...rest] = state.queue;
+      if (job) launch(job, rest);
+      else checkpoint(null, []);
+    } catch {
+      deferred = [...deferred, ...state.queue];
+      update({ queue: [] });
+    }
   }
   async function start(text, taskId = randomUUID()) {
     if (
       stopped ||
+      reverting ||
       controller ||
       typeof text !== "string" ||
       !text.trim() ||
@@ -121,6 +286,7 @@ export async function startRemote({
     update({
       taskId,
       status: "执行中",
+      artifacts: [],
       text,
       steps: [],
       result: "",
@@ -134,6 +300,11 @@ export async function startRemote({
         profile,
         text,
         signal,
+        record: (edit) => {
+          if (stopped) return;
+          edits.unshift({ ...edit, id: randomUUID(), taskId });
+          if (edits.length > 20) edits.pop();
+        },
         saved: (path) =>
           update({ changes: [...new Set([...state.changes, path])] }),
         progress: (step) =>
@@ -163,14 +334,61 @@ export async function startRemote({
         pending(false);
         pending = null;
       }
-      controller = null;
       update({ review: null });
+      finish("start");
+    }
+  }
+  async function build(taskId, target) {
+    controller = new AbortController();
+    const { signal } = controller;
+    update({
+      taskId,
+      status: "等待 Mac 确认",
+      text: "构建 · " + state.builds[target],
+      result: "",
+      steps: [],
+      changes: [],
+      artifacts: [],
+      verification: "",
+    });
+    try {
+      const { ok, output, artifacts } = await buildProject({
+        root,
+        target,
+        signal,
+        approve: approveBuild,
+        progress: (step) =>
+          update({ status: "构建中", steps: [...state.steps, step] }),
+      });
+      signal.throwIfAborted();
+      update({
+        status: ok ? "构建通过" : "构建失败",
+        result: ok ? "" : diagnose(output),
+        verification: output,
+        artifacts,
+      });
+    } catch (error) {
+      update({
+        status: signal.aborted ? "已取消" : "构建失败",
+        verification: signal.aborted ? "" : error.message,
+      });
+    } finally {
+      finish("build", target);
     }
   }
   async function verify(taskId) {
     controller = new AbortController();
     const { signal } = controller;
-    update({ taskId, status: "等待 Mac 确认", verification: "" });
+    update({
+      taskId,
+      status: "等待 Mac 确认",
+      text: "项目测试",
+      artifacts: [],
+      result: "",
+      steps: [],
+      changes: [],
+      verification: "",
+    });
     try {
       const result = await verifyProject({
         root,
@@ -184,6 +402,7 @@ export async function startRemote({
       signal.throwIfAborted();
       update({
         status: result.ok ? "测试通过" : "测试失败",
+        result: result.ok ? "" : diagnose(result.output),
         verification: result.output,
       });
     } catch (error) {
@@ -192,7 +411,7 @@ export async function startRemote({
         verification: signal.aborted ? "" : error.message,
       });
     } finally {
-      controller = null;
+      finish("verify");
     }
   }
   const server = createServer(
@@ -255,14 +474,38 @@ export async function startRemote({
         }
         if (!session || req.headers.authorization !== "Bearer " + session)
           return reply(403, { error: "连接已失效" });
-        if (req.url === "/start" || req.url === "/verify") {
+        if (req.url === "/github") {
+          try {
+            const result = await collaborate(input, true);
+            if (!stopped) return reply(200, result);
+            return;
+          } catch (error) {
+            return reply(400, {
+              error: error.message?.match(
+                /^(请|Mac|GitHub|PR|操作|目标|分支|项目|仓库|写入|请求|仅支持)/,
+              )
+                ? error.message
+                : "GitHub 操作失败，请刷新后核对",
+            });
+          }
+        }
+        if (
+          req.url === "/start" ||
+          req.url === "/verify" ||
+          req.url === "/build"
+        ) {
           if (
             typeof input.id !== "string" ||
             !/^[a-f0-9-]{36}$/i.test(input.id)
           )
             return reply(400, { error: "缺少请求编号" });
           if (!submitted.has(input.id)) {
-            if (controller) return reply(409, { error: "当前任务仍在运行" });
+            if (reverting)
+              return reply(409, { error: "正在撤销改动，请稍后重试" });
+            if (controller && (personal || input.enqueue !== true))
+              return reply(409, { error: "当前任务仍在运行" });
+            if (state.queue.length >= 10)
+              return reply(409, { error: "排队已满，请稍后重试" });
             if (
               req.url === "/start" &&
               (typeof input.text !== "string" ||
@@ -272,13 +515,39 @@ export async function startRemote({
               return reply(400, { error: "任务内容无效" });
             if (req.url === "/verify" && (personal || !approveTest))
               return reply(400, { error: "项目测试不可用" });
+            if (
+              req.url === "/build" &&
+              (typeof input.target !== "string" ||
+                !Object.hasOwn(state.builds, input.target))
+            )
+              return reply(400, { error: "构建目标不可用" });
+            const type = req.url.slice(1);
+            const job = {
+              taskId: input.id,
+              type,
+              created: Date.now(),
+              text:
+                type === "start"
+                  ? input.text
+                  : type === "build"
+                    ? "构建 · " + state.builds[input.target]
+                    : "项目测试",
+              target: type === "build" ? input.target : undefined,
+            };
+            try {
+              if (controller) {
+                const queue = [...state.queue, job];
+                checkpoint(activeJob, queue);
+                update({ queue });
+              } else launch(job, []);
+            } catch {
+              return reply(409, { error: "Mac 未能保存任务，请检查恢复记录" });
+            }
             submitted.add(input.id);
-            if (req.url === "/verify") void verify(input.id);
-            else void start(input.text, input.id);
           }
         } else if (req.url === "/review") decide(input.id, input.allow);
         else if (req.url === "/cancel") {
-          if (input.id === state.taskId) cancel();
+          if (typeof input.id === "string") cancel(input.id);
         } else if (req.url === "/status") {
           if (input.revision === state.revision)
             return reply(200, { unchanged: true });
@@ -300,17 +569,41 @@ export async function startRemote({
   return {
     origin,
     decide,
+    undo,
+    collaborate,
     cancel,
+    recover,
     start,
     snapshot: () => ({
       ...state,
+      deferred,
+      recoveryError,
+      edits: edits.map(({ id, path, kind, before, taskId }) => ({
+        id,
+        path,
+        taskId,
+        remove: !before,
+        kind,
+      })),
       origin,
       fingerprint,
       qr: session ? "" : qr,
       expires,
     }),
-    close() {
+    close({ preserve = false } = {}) {
+      if (stopped) return;
+      if (!preserve && (state.queue.length || activeJob || recoveryError)) {
+        try {
+          checkpoint(null, []);
+        } catch {
+          /* Always revoke the pairing. */
+        }
+      }
       stopped = true;
+      githubController.abort();
+      edits.length = 0;
+      state.queue = [];
+      state.recent = [];
       session = null;
       cancel();
       server.close();

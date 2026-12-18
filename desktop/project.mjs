@@ -6,6 +6,7 @@ import {
   rename,
   unlink,
   mkdir,
+  rmdir,
   constants,
 } from "node:fs/promises";
 import { join, dirname, basename, extname } from "node:path";
@@ -84,7 +85,7 @@ async function readCode(file) {
   }
 }
 export async function projectAction(
-  { root, signal, review },
+  { root, signal, review, record },
   { op, path = ".", text, offset = 0 },
 ) {
   signal.throwIfAborted();
@@ -101,6 +102,7 @@ export async function projectAction(
     await target(root, path, true);
     signal.throwIfAborted();
     await mkdir(file);
+    record?.({ path, kind: "directory", identity: await lstat(file) });
     return "已创建目录 " + path;
   }
   let before;
@@ -148,7 +150,63 @@ export async function projectAction(
   } finally {
     await unlink(temporary).catch(() => {});
   }
+  record?.({
+    path,
+    kind: "file",
+    before,
+    after: { text, mode: (await lstat(file)).mode & 0o777 },
+  });
   return "已保存 " + path;
+}
+
+export async function revertEdit({ root, signal, approve }, edit) {
+  const { path, kind, before, after } = edit;
+  const check = async () => {
+    signal.throwIfAborted();
+    if ((await realpath(root)) !== root) throw Error("项目目录已变化");
+    const file = await target(root, path);
+    if (kind === "directory") {
+      const current = await lstat(file);
+      if (
+        !current.isDirectory() ||
+        current.ino !== edit.identity.ino ||
+        current.dev !== edit.identity.dev ||
+        (await readdir(file)).length
+      )
+        throw Error("目录已变化或非空");
+    } else {
+      const current = await readCode(file);
+      if (current.text !== after.text || current.mode !== after.mode)
+        throw Error("文件已变化，不能撤销");
+    }
+    return file;
+  };
+  await check();
+  const diff =
+    kind === "directory"
+      ? "删除空目录 " + path
+      : createPatch(path, after.text, before?.text ?? "");
+  if (!(await approve({ path, diff, remove: !before })))
+    throw Error("已取消撤销");
+  const file = await check();
+  signal.throwIfAborted();
+  if (kind === "directory") return rmdir(file);
+  if (!before) return unlink(file);
+  const temporary = join(dirname(file), ".assistant-" + randomUUID());
+  const handle = await open(temporary, "wx", 0o600);
+  try {
+    try {
+      await handle.writeFile(before.text);
+      await handle.chmod(before.mode);
+    } finally {
+      await handle.close();
+    }
+    await check();
+    signal.throwIfAborted();
+    await rename(temporary, file);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
 }
 
 export async function projectTurn({
@@ -160,6 +218,7 @@ export async function projectTurn({
   review,
   progress,
   saved,
+  record,
 }) {
   const workspace = join(home, "projects", randomUUID());
   return runTurn({
@@ -183,7 +242,10 @@ export async function projectTurn({
       if (action !== "project") throw Error("工具不可用");
       progress(data.op + " · " + String(data.path || ".").slice(0, 120));
       try {
-        const result = await projectAction({ root, signal, review }, data);
+        const result = await projectAction(
+          { root, signal, review, record },
+          data,
+        );
         if (["write", "mkdir"].includes(data.op) && result !== "无改动")
           saved?.(data.path);
         return result;

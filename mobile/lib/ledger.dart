@@ -5,7 +5,18 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'statement.dart';
+import 'review_filter.dart';
+import 'reconciliation.dart';
+import 'claims.dart';
+import 'spending.dart';
+import 'money_page.dart';
+import 'money_plan.dart';
+import 'portfolio_page.dart';
+import 'household_page.dart';
 import 'mail_progress.dart';
+import 'mail_trip_page.dart';
+import 'microsoft_access.dart';
+import 'inbox_page.dart';
 import 'mail_sync.dart';
 import 'positions.dart';
 import 'settlement.dart';
@@ -16,7 +27,10 @@ import 'vault.dart';
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'personal_storage.dart';
+import 'versions_page.dart';
+import 'sync_page.dart';
 
 import 'ledger_data.dart';
 export 'ledger_data.dart';
@@ -35,7 +49,7 @@ class LedgerPage extends StatefulWidget {
 }
 
 class _LedgerPageState extends State<LedgerPage> {
-  final storage = SharedPreferencesAsync();
+  final storage = personalPreferences();
   static const key = 'personal.ledger.v1';
   Book? book;
   Vault? vault;
@@ -68,6 +82,47 @@ class _LedgerPageState extends State<LedgerPage> {
 
   Future<void> transfer(String action) async {
     final current = book!;
+    if (action == 'devices') {
+      final result = await Navigator.push<Book>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SyncPage(
+            book: current,
+            store: storage as PersonalStorage,
+            vault: vault,
+          ),
+        ),
+      );
+      if (mounted && result != null) {
+        ScaffoldMessenger.of(context).clearSnackBars();
+        setState(() => book = result);
+      }
+      if (mounted) await refreshAfterSync();
+      return;
+    }
+    if (action == 'versions') {
+      final restored = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => VersionsPage(
+            store: storage as PersonalStorage,
+            slot: key,
+            vault: vault,
+          ),
+        ),
+      );
+      if (restored == true && mounted) {
+        ScaffoldMessenger.of(context).clearSnackBars();
+        setState(() {
+          book = null;
+          locked = false;
+          vault = null;
+          failed = false;
+        });
+        await load();
+      }
+      return;
+    }
     if (saving) return;
     if (action == 'lock') {
       setState(() {
@@ -104,14 +159,32 @@ class _LedgerPageState extends State<LedgerPage> {
         return;
       }
       BackupMerge? merge;
+      MailReview? source;
       late ImportPlan plan;
       if (action == 'sync') {
-        final pending = await Navigator.push<ImportPlan>(
+        try {
+          for (final account in await mailAccounts()) {
+            final status = account.progress;
+            if (status == null) continue;
+            final saved = recordedMail(current, status.plan);
+            if (saved.rows.isNotEmpty || saved.positions.isNotEmpty) {
+              await acknowledgeMail(account.id, saved);
+              message(
+                '已从待核对列表移除 ${saved.rows.length + saved.positions.length} 项已入账记录',
+              );
+            }
+          }
+        } catch (_) {
+          message('暂时无法核对已入账记录，请检查同步状态');
+        }
+        if (!mounted) return;
+        final pending = await Navigator.push<MailReview>(
           context,
           MaterialPageRoute(builder: (_) => const MailSettings()),
         );
         if (pending == null || !mounted) return;
-        plan = pending;
+        source = pending;
+        plan = pending.plan;
       } else if (action == 'mail') {
         final credentials = await mailboxDialog(context);
         if (credentials == null || !mounted) return;
@@ -228,7 +301,14 @@ class _LedgerPageState extends State<LedgerPage> {
         context,
         MaterialPageRoute(
           builder: (_) => merge == null
-              ? ImportReview(data: current, plan: plan)
+              ? ImportReview(
+                  data: current,
+                  plan: plan,
+                  address: source?.address,
+                  onIgnore: source == null
+                      ? null
+                      : (plan) => acknowledgeMail(source!.id, plan),
+                )
               : BackupReview(merge: merge, locked: vault != null),
         ),
       );
@@ -239,6 +319,13 @@ class _LedgerPageState extends State<LedgerPage> {
           next.positions.length -
           current.positions.length;
       final previousMonth = month;
+      final previous = {for (final b in current.items) b.id: b};
+      final attached = next.items.where((b) {
+        final old = previous[b.id];
+        return old != null &&
+            (b.proofs.length > old.proofs.length ||
+                b.voucher != null && old.voucher == null);
+      }).length;
       try {
         await storage.setString(
           key,
@@ -255,15 +342,9 @@ class _LedgerPageState extends State<LedgerPage> {
           month = next.items.first.date;
         }
       });
-      if (action == 'sync') {
+      if (source != null) {
         try {
-          final addedRows = next.items.take(
-            next.items.length - current.items.length,
-          );
-          final addedCards = next.positions.skip(current.positions.length);
-          await acknowledgeMail(
-            ImportPlan(addedRows.toList(), [], addedCards.toList()),
-          );
+          await acknowledgeMail(source.id, recordedMail(next, plan));
         } catch (_) {
           message('账本已保存，待核对列表更新失败，请重新检查');
           return;
@@ -275,7 +356,9 @@ class _LedgerPageState extends State<LedgerPage> {
         ..showSnackBar(
           SnackBar(
             content: Text(
-              merge == null ? '已导入 $added 笔' : '已合并 ${merge.added} 项',
+              merge == null
+                  ? '已导入 $added 笔${attached > 0 ? " · 关联已有流水 $attached 笔" : ""}'
+                  : '已合并 ${merge.added} 项',
             ),
             action: action == 'sync'
                 ? null
@@ -311,10 +394,47 @@ class _LedgerPageState extends State<LedgerPage> {
   }
 
   bool failed = false, saving = false;
+  late final AppLifecycleListener lifecycle;
+  Future<void> refreshAfterSync() async {
+    if (storage is! PersonalStorage ||
+        saving ||
+        locked ||
+        vault != null ||
+        book == null ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    setState(() => saving = true);
+    try {
+      final raw = await storage.getString(key);
+      if (!mounted) return;
+      if (raw != null && raw.startsWith(Vault.prefix)) {
+        setState(() {
+          book = null;
+          locked = true;
+        });
+      } else {
+        final latest = raw == null ? Book([], {}) : Book.decode(raw);
+        setState(() => book = latest);
+      }
+    } catch (_) {
+      if (mounted) message('账本刷新失败，请重新打开');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    lifecycle.dispose();
+    super.dispose();
+  }
+
   DateTime month = day(DateTime.now());
   @override
   void initState() {
     super.initState();
+    lifecycle = AppLifecycleListener(onResume: refreshAfterSync);
     load();
   }
 
@@ -349,7 +469,11 @@ class _LedgerPageState extends State<LedgerPage> {
           : q.contains('负债')
           ? FinanceKind.debt
           : null;
-      if (section != null) {
+      if (q == '邮箱后台同步' && supportsMailSync) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) transfer('sync');
+        });
+      } else if (section != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) manage(section);
         });
@@ -370,6 +494,12 @@ class _LedgerPageState extends State<LedgerPage> {
 
   Future<bool> save(Book next) async {
     if (saving) return false;
+    try {
+      validateTrips(next.plans, next.vouchers.keys);
+    } on FormatException catch (e) {
+      message(e.message);
+      return false;
+    }
     setState(() => saving = true);
     try {
       await storage.setString(
@@ -389,11 +519,179 @@ class _LedgerPageState extends State<LedgerPage> {
     }
   }
 
+  Future<void> claims(int year) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Claims(data: book!, save: save, year: year),
+      ),
+    );
+  }
+
+  Future<void> refunds(Bill bill) async {
+    final values = [...bill.refunds];
+    String amount = '';
+    String? error;
+    final result = await showModalBottomSheet<List<Refund>>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          final preview = bill.withRefunds(values);
+          final now = day(DateTime.now());
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                0,
+                18,
+                MediaQuery.viewInsetsOf(ctx).bottom + 18,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('退款记录', style: Theme.of(ctx).textTheme.titleLarge),
+                  Text(
+                    '原支出 ¥${yuan(-bill.cents)} · 可退 ¥${yuan(preview.remaining)}',
+                  ),
+                  for (final (i, r) in values.indexed)
+                    ListTile(
+                      title: Text(
+                        '${r.arrived ? "已到账" : "待到账"} ¥${yuan(r.cents)}',
+                      ),
+                      subtitle: Text(isoDay(r.date)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!r.arrived)
+                            IconButton(
+                              tooltip: '确认到账',
+                              icon: const Icon(LucideIcons.check),
+                              onPressed: () => refresh(
+                                () => values[i] = Refund(
+                                  r.cents,
+                                  now,
+                                  arrived: true,
+                                ),
+                              ),
+                            ),
+                          IconButton(
+                            tooltip: '撤销退款',
+                            icon: const Icon(LucideIcons.undo2),
+                            onPressed: () => refresh(() => values.removeAt(i)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (preview.remaining > 0) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      initialValue: amount,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: '新增退款金额（元）',
+                        errorText: error,
+                      ),
+                      onChanged: (v) => amount = v,
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    icon: const Icon(LucideIcons.check),
+                    label: const Text('保存退款记录'),
+                    onPressed: () {
+                      try {
+                        final next = [
+                          ...values,
+                          if (preview.remaining > 0 && amount.trim().isNotEmpty)
+                            Refund(parseCents(amount), now),
+                        ];
+                        book!.refund(bill, next);
+                        Navigator.pop(ctx, next);
+                      } on FormatException catch (e) {
+                        refresh(() => error = e.message);
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (result != null && mounted) {
+      await save(book!.refund(bill, result));
+    }
+  }
+
+  Future<void> showProofs(Bill bill) async {
+    final proof = await showModalBottomSheet<StatementProof>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(bill.note),
+              subtitle: Text('${isoDay(bill.date)} · ¥${yuan(bill.cents)}'),
+            ),
+            for (final p in bill.proofs)
+              ListTile(
+                title: Text(p.note.isEmpty ? '关联流水' : p.note),
+                subtitle: Text('${isoDay(p.date)} · ${p.reference ?? "无流水号"}'),
+                trailing: IconButton(
+                  tooltip: '解除流水关联',
+                  icon: const Icon(LucideIcons.unlink),
+                  onPressed: () => Navigator.pop(ctx, p),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || proof == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('解除流水关联？'),
+        content: Text('移除 ${proof.note} 的对账凭据，保留原交易和账户余额。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('确认解除'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || ok != true) return;
+    await save(
+      book!.copy(
+        items: [
+          for (final b in book!.items)
+            b == bill ? b.withProofs([...b.proofs]..remove(proof)) : b,
+        ],
+      ),
+    );
+  }
+
   Future<void> edit({
     Bill? bill,
     bool budget = false,
     String query = '',
   }) async {
+    if (bill != null && bill.proofs.isNotEmpty) return showProofs(bill);
+    if (bill?.voucher != null) return claims(bill!.voucher!.date.year);
     final payment = book!.paymentsByBill[bill?.id];
     if (payment != null) {
       final next = await Navigator.push<Book>(
@@ -405,6 +703,9 @@ class _LedgerPageState extends State<LedgerPage> {
       if (mounted && next != null) await save(next);
       return;
     }
+    if (bill != null && bill.refunds.isNotEmpty) {
+      return refunds(bill);
+    }
     final monthKey = Book.key(month);
     final result = await showModalBottomSheet<Bill>(
       context: context,
@@ -413,6 +714,7 @@ class _LedgerPageState extends State<LedgerPage> {
       showDragHandle: true,
       builder: (_) => BillEditor(
         bill: bill,
+        book: budget ? null : book,
         query: query,
         date: month,
         budget: budget,
@@ -430,7 +732,8 @@ class _LedgerPageState extends State<LedgerPage> {
       }
       await save(current.copy(budgets: limits));
     } else if (result.cents == 0 && bill != null) {
-      if (await save(current.remove(bill)) && mounted) {
+      final removed = current.remove(bill);
+      if (await save(removed) && mounted) {
         ScaffoldMessenger.of(context)
           ..clearSnackBars()
           ..showSnackBar(
@@ -439,7 +742,7 @@ class _LedgerPageState extends State<LedgerPage> {
               action: SnackBarAction(
                 label: '撤销',
                 onPressed: () {
-                  if (mounted) save(book!.put(bill));
+                  if (mounted && book == removed) save(current);
                 },
               ),
             ),
@@ -490,6 +793,10 @@ class _LedgerPageState extends State<LedgerPage> {
                 const PopupMenuDivider(),
                 const PopupMenuItem(value: 'backup', child: Text('导出加密备份')),
                 const PopupMenuItem(value: 'restore', child: Text('合并备份')),
+                if (storage is PersonalStorage)
+                  const PopupMenuItem(value: 'devices', child: Text('个人设备同步')),
+                if (storage is PersonalStorage)
+                  const PopupMenuItem(value: 'versions', child: Text('账本历史版本')),
                 PopupMenuItem(
                   value: vault == null ? 'protect' : 'lock',
                   child: Text(vault == null ? '开启账本锁' : '立即锁定'),
@@ -567,6 +874,21 @@ class _LedgerPageState extends State<LedgerPage> {
                         ),
                         onTap: saving ? null : () => manage(),
                       ),
+                      ListTile(
+                        leading: Icon(
+                          LucideIcons.receipt,
+                          color: colors.primary,
+                        ),
+                        title: const Text('发票与报销'),
+                        subtitle: Text(
+                          '${month.year} 年 · ${data.vouchers.values.where((b) => b.voucher!.date.year == month.year).length} 张发票',
+                        ),
+                        trailing: const Icon(
+                          LucideIcons.chevronRight,
+                          size: 18,
+                        ),
+                        onTap: saving ? null : () => claims(month.year),
+                      ),
                       if (data.due(DateTime.now()).isNotEmpty)
                         ListTile(
                           leading: Icon(
@@ -635,6 +957,109 @@ class _LedgerPageState extends State<LedgerPage> {
                         icon: const Icon(LucideIcons.plus),
                         label: const Text('记一笔'),
                       ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('消费分析'),
+                        subtitle: const Text('近六个月 · 异常扣款 · 订阅变化'),
+                        leading: Icon(
+                          LucideIcons.chartLine,
+                          color: colors.primary,
+                        ),
+                        trailing: const Icon(
+                          LucideIcons.chevronRight,
+                          size: 18,
+                        ),
+                        onTap: saving
+                            ? null
+                            : () => Navigator.push<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => SpendingPage(
+                                    data: data,
+                                    month: month,
+                                    save: save,
+                                  ),
+                                ),
+                              ),
+                      ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('多币种与目标'),
+                        leading: Icon(LucideIcons.coins, color: colors.primary),
+                        trailing: const Icon(
+                          LucideIcons.chevronRight,
+                          size: 18,
+                        ),
+                        onTap: saving
+                            ? null
+                            : () => Navigator.push<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => MoneyPage(
+                                    data: data.plans,
+                                    month: month,
+                                    save: (plans) =>
+                                        save(book!.copy(plans: plans)),
+                                  ),
+                                ),
+                              ),
+                      ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('持仓与贷款'),
+                        leading: Icon(
+                          LucideIcons.landmark,
+                          color: colors.primary,
+                        ),
+                        trailing: const Icon(
+                          LucideIcons.chevronRight,
+                          size: 18,
+                        ),
+                        onTap: saving
+                            ? null
+                            : () => Navigator.push<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => PortfolioPage(
+                                    data: data.contracts,
+                                    save: (contracts) =>
+                                        save(book!.copy(contracts: contracts)),
+                                  ),
+                                ),
+                              ),
+                      ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('家庭预算'),
+                        leading: Icon(LucideIcons.users, color: colors.primary),
+                        trailing: const Icon(
+                          LucideIcons.chevronRight,
+                          size: 18,
+                        ),
+                        onTap: saving
+                            ? null
+                            : () => Navigator.push<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => HouseholdPage(
+                                    data: data,
+                                    month: month,
+                                    save: save,
+                                    store: storage is PersonalStorage
+                                        ? storage as PersonalStorage
+                                        : null,
+                                    vault: vault,
+                                    onShared: (next) {
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .clearSnackBars();
+                                        setState(() => book = next);
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ),
+                      ),
                       if (rows.isNotEmpty)
                         ExpansionTile(
                           key: ValueKey(Book.key(month)),
@@ -693,15 +1118,38 @@ class _LedgerPageState extends State<LedgerPage> {
                       ),
                       for (final bill in rows)
                         ListTile(
+                          leading:
+                              bill.cents < 0 &&
+                                  bill.voucher == null &&
+                                  !data.linked(bill.id) &&
+                                  !bill.date.isAfter(day(DateTime.now()))
+                              ? IconButton(
+                                  tooltip: '退款记录',
+                                  icon: const Icon(LucideIcons.receipt),
+                                  onPressed: saving
+                                      ? null
+                                      : () => refunds(bill),
+                                )
+                              : null,
                           onTap: saving ? null : () => edit(bill: bill),
                           title: Text(
                             bill.note.isEmpty ? bill.category : bill.note,
                           ),
                           subtitle: Text(
-                            '${label(bill.date)} · ${bill.category}${data.linked(bill.id) ? ' · 已关联续费' : ''}',
+                            '${label(bill.date)} · ${bill.category}${bill.proofs.isEmpty ? "" : " · 已对账"}${bill.voucher != null
+                                ? " · 发票 ${bill.voucher!.status.label}"
+                                : data.linked(bill.id)
+                                ? data.paymentsByBill[bill.id]!.transfer
+                                      ? ' · 已关联转账'
+                                      : ' · 已关联续费'
+                                : bill.refunds.isEmpty
+                                ? ''
+                                : bill.refunds.any((r) => !r.arrived)
+                                ? ' · 退款待到账'
+                                : ' · 已退款'}',
                           ),
                           trailing: Text(
-                            '${bill.cents > 0 ? '+' : ''}${yuan(bill.cents)}',
+                            '${bill.cents > 0 ? '+' : ''}${yuan(bill.netCents)}',
                             style: TextStyle(
                               color: bill.cents > 0 ? colors.primary : null,
                             ),
@@ -725,7 +1173,9 @@ class BillEditor extends StatefulWidget {
     required this.limit,
     required this.query,
     this.review = false,
+    this.book,
   });
+  final Book? book;
   final bool review;
   final DateTime date;
   final Bill? bill;
@@ -737,6 +1187,7 @@ class BillEditor extends StatefulWidget {
 }
 
 class _BillEditorState extends State<BillEditor> {
+  late String? accountId = widget.bill?.accountId;
   final amount = TextEditingController(), note = TextEditingController();
   late bool incoming;
   late String category;
@@ -772,10 +1223,30 @@ class _BillEditorState extends State<BillEditor> {
     super.dispose();
   }
 
-  void done(int cents) => Navigator.pop(
-    context,
-    Bill(date, category, cents, note.text.trim(), id: widget.bill?.id),
-  );
+  void done(int cents) {
+    final result = Bill(
+      date,
+      category,
+      cents,
+      note.text.trim(),
+      id: widget.bill?.id,
+      reference: widget.bill?.reference,
+      accountId: accountId,
+    );
+    try {
+      if (!widget.budget && widget.book != null) {
+        if (cents == 0) {
+          widget.book!.remove(result);
+        } else {
+          widget.book!.put(result);
+        }
+      }
+      Navigator.pop(context, result);
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => SafeArea(
     child: SingleChildScrollView(
@@ -836,6 +1307,34 @@ class _BillEditorState extends State<BillEditor> {
             decoration: InputDecoration(labelText: '金额（元）', errorText: error),
           ),
           if (!widget.budget) ...[
+            if (widget.book?.positions.any(
+                  (p) => p.kind == FinanceKind.asset,
+                ) ??
+                false)
+              DropdownButtonFormField<String>(
+                initialValue: accountId ?? '',
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: incoming ? '收款账户' : '付款账户',
+                ),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('账外或已更新余额')),
+                  for (final p in widget.book!.positions.where(
+                    (p) => p.kind == FinanceKind.asset,
+                  ))
+                    DropdownMenuItem(
+                      value: p.id,
+                      child: Text(
+                        '${p.name} · ¥${yuan(p.cents)}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => setState(() {
+                  accountId = v == '' ? null : v;
+                  error = null;
+                }),
+              ),
             Wrap(
               spacing: 6,
               children: [

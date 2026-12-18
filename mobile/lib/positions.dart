@@ -10,6 +10,7 @@ import 'agenda.dart';
 import 'ledger_data.dart';
 import 'planner.dart';
 import 'settlement.dart';
+import 'cashflow.dart';
 
 String calendarFile(Iterable<Position> records, DateTime now) {
   final lines = [
@@ -88,6 +89,15 @@ class _HoldingsState extends State<Holdings> {
   }
 
   Future<void> action(Position p, String op) async {
+    if (op == 'statement') {
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AccountStatement(book: data, account: p),
+        ),
+      );
+      return;
+    }
     if (op == 'pause') {
       await persist(p.change(paused: !p.paused));
       return;
@@ -101,6 +111,11 @@ class _HoldingsState extends State<Holdings> {
         builder: (_) => SettlementSheet(book: data, target: p),
       );
       if (next != null && mounted) await commit(next);
+      return;
+    }
+    if (data.items.any((b) => b.accountId == p.id)) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('账户仍有关联流水，无法删除')));
       return;
     }
     final ok = await showDialog<bool>(
@@ -248,6 +263,34 @@ class _HoldingsState extends State<Holdings> {
                   ),
                 if (kind == FinanceKind.card)
                   Text('待还 ¥${yuan(data.balance(kind))}'),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton.icon(
+                      icon: const Icon(LucideIcons.chartColumn),
+                      label: const Text('支出预测'),
+                      onPressed: saving
+                          ? null
+                          : () => showForecast(context, data),
+                    ),
+                    if (kind == FinanceKind.asset && rows.length >= 2)
+                      TextButton.icon(
+                        icon: const Icon(LucideIcons.arrowLeftRight),
+                        label: const Text('记录转账'),
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final result = await transferSheet(
+                                  context,
+                                  data,
+                                );
+                                if (mounted && result != null) {
+                                  await commit(result);
+                                }
+                              },
+                      ),
+                  ],
+                ),
                 for (final p in rows)
                   ListTile(
                     title: Text(p.name),
@@ -272,6 +315,11 @@ class _HoldingsState extends State<Holdings> {
                           tooltip: '管理记录',
                           onSelected: (op) => action(p, op),
                           itemBuilder: (_) => [
+                            if (p.kind == FinanceKind.asset)
+                              const PopupMenuItem(
+                                value: 'statement',
+                                child: Text('账户明细'),
+                              ),
                             if (p.kind == FinanceKind.card && p.outstanding > 0)
                               const PopupMenuItem(
                                 value: 'pay',

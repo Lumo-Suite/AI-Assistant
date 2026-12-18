@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCalendarsUsageDescription</key>
+	<string>读取所选日期的日历会议，检查时间冲突和空档。</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>读取你选择的日历，查看会议和检查冲突。助理不会修改系统日历。</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
@@ -9,11 +13,19 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.lumosuite.aiAssistant.mailSync</string>
+		<string>com.lumosuite.aiAssistant.sourceSync</string>
+		<string>com.lumosuite.aiAssistant.ledgerSync</string>
 	</array>
+	<key>NSHealthShareUsageDescription</key>
+	<string>读取你选择的步数、睡眠、运动或体重，在本机显示最近七天的趋势。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>经你确认后录入会议或待翻译的语音。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>将录入的语音转成可核对的文字。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>扫描 AI Assistant 桌面端的配对二维码</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>连接你批准的局域网电脑以提交和查看任务</string>
+	<string>连接已批准的电脑管理任务，或与已配对的个人设备收发加密账本</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
@@ -24,6 +36,16 @@
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.lumosuite.aiassistant</string>
+				<string>com.googleusercontent.apps.$(GOOGLE_CALENDAR_CLIENT_SUFFIX:default=unconfigured)</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>

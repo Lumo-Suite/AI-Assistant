@@ -6,7 +6,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'actions.dart';
 import 'agenda.dart';
 import 'ledger.dart';
+import 'health_page.dart';
+import 'itinerary_page.dart';
+import 'library_page.dart';
 import 'planner.dart';
+import 'source_page.dart';
+import 'travel_translate.dart';
 
 class Desk extends StatefulWidget {
   const Desk({
@@ -67,7 +72,23 @@ class _DeskState extends State<Desk> {
 
   void run() {
     final query = input.text.trim();
+    if (supportsLibrary &&
+        RegExp('搜索资料|查记忆|保修|合作约定|合同.{0,8}到期|上次.{0,12}酒店|座位偏好|酒店偏好')
+            .hasMatch(query)) {
+      library(query.replaceFirst(RegExp('^(搜索资料|查记忆)'), '').trim());
+      return;
+    }
     if (query.isNotEmpty) open(route(query), query);
+  }
+
+  void library(String query) {
+    FocusScope.of(context).unfocus();
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LibraryPage(entries: widget.entries, initial: query),
+      ),
+    );
   }
 
   @override
@@ -108,6 +129,57 @@ class _DeskState extends State<Desk> {
           ),
         ),
         const SizedBox(height: 14),
+        if (supportsLibrary)
+          ListTile(
+            leading: const Icon(LucideIcons.bookOpen),
+            title: const Text('记忆与资料'),
+            trailing: const Icon(LucideIcons.chevronRight, size: 18),
+            onTap: () => library(input.text.trim()),
+          ),
+        if (supportsLibrary)
+          ListTile(
+            leading: const Icon(LucideIcons.rss),
+            title: const Text('动态监测'),
+            trailing: const Icon(LucideIcons.chevronRight, size: 18),
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const SourcePage()),
+            ),
+          ),
+        if (!kIsWeb &&
+            [
+              TargetPlatform.iOS,
+              TargetPlatform.android,
+            ].contains(defaultTargetPlatform))
+          ListTile(
+            leading: const Icon(LucideIcons.heartPulse),
+            title: const Text('健康趋势'),
+            trailing: const Icon(LucideIcons.chevronRight, size: 18),
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const HealthPage()),
+            ),
+          ),
+        if (supportsLibrary)
+          ListTile(
+            leading: const Icon(LucideIcons.plane),
+            title: const Text('行程订单'),
+            trailing: const Icon(LucideIcons.chevronRight, size: 18),
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const ItineraryPage()),
+            ),
+          ),
+        if (supportsLibrary)
+          ListTile(
+            leading: const Icon(LucideIcons.languages),
+            title: const Text('旅行翻译'),
+            trailing: const Icon(LucideIcons.chevronRight, size: 18),
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const TravelTranslate()),
+            ),
+          ),
         if (!kIsWeb)
           ListTile(
             leading: const Icon(LucideIcons.sparkles),

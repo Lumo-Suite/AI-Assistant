@@ -118,18 +118,40 @@ class Agenda {
   final SharedPreferencesAsync preferences;
   static const key = 'agenda.v1';
   List<Entry> entries = [];
+  Map<String, dynamic> workflows = const {};
+  bool writing = false;
   Future<void> read() async {
     final raw = await preferences.getString(key);
     if (raw != null) {
-      entries = (jsonDecode(raw) as List)
+      final decoded = jsonDecode(raw);
+      workflows = decoded is List
+          ? const {}
+          : Map<String, dynamic>.from(decoded['workflows']);
+      entries = (decoded is List ? decoded : decoded['entries'] as List)
           .map((e) => Entry.fromJson(e))
           .toList();
     }
   }
 
-  Future<void> replace(List<Entry> next) async {
-    await preferences.setString(key, jsonEncode(next));
-    entries = next;
+  Future<void> replace(
+    List<Entry> next, {
+    Map<String, dynamic>? automation,
+  }) async {
+    if (writing) throw StateError('日程正在保存');
+    writing = true;
+    try {
+      final state = automation ?? workflows;
+      await preferences.setString(
+        key,
+        jsonEncode(
+          state.isEmpty ? next : {'entries': next, 'workflows': state},
+        ),
+      );
+      entries = next;
+      workflows = state;
+    } finally {
+      writing = false;
+    }
   }
 }
 

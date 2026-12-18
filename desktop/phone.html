@@ -91,7 +91,10 @@
       </form>
       <button hidden id="stop">取消任务</button>
       <p id="task"></p>
-      <small id="steps"></small>
+      <details id="log">
+        <summary>执行日志</summary>
+        <pre id="steps"></pre>
+      </details>
       <section id="review" hidden>
         <h3 id="filename"></h3>
         <pre id="diff"></pre>
@@ -101,7 +104,10 @@
       <p id="result"></p>
       <p id="changes"></p>
       <button id="verify">运行项目测试</button>
+      <div id="builds"></div>
       <pre id="verification" hidden></pre>
+      <section id="queue"></section>
+      <section id="recent"></section>
     </main>
     <script>
       const el = (id) => document.getElementById(id);
@@ -129,6 +135,10 @@
           throw Object.assign(Error(state.error), { status: response.status });
         return state;
       }
+      const artifacts = (s) =>
+        (s.artifacts ?? []).map(
+          (a) => a.path + " · " + a.bytes + " B\nSHA-256 · " + a.sha256,
+        );
       function render(s) {
         if (s.unchanged || s.revision < revision) return;
         revision = s.revision;
@@ -136,8 +146,15 @@
         const pending = JSON.parse(
           sessionStorage.getItem(pendingKey) || "null",
         );
-        if (pending && pending.id === taskId) {
-          if (pending.path === "start" && el("text").value === s.text) {
+        if (
+          pending &&
+          [
+            taskId,
+            ...s.queue.map((job) => job.taskId),
+            ...s.recent.map((job) => job.taskId),
+          ].includes(pending.id)
+        ) {
+          if (pending.path === "start" && el("text").value === pending.text) {
             el("text").value = "";
             sessionStorage.removeItem(draftKey);
           }
@@ -146,20 +163,78 @@
         el("work").hidden = false;
         el("status").textContent = s.status;
         el("project").textContent = s.project;
-        el("steps").textContent = s.steps.slice(-4).join(" · ");
+        el("log").hidden = !s.steps.length;
+        el("steps").textContent = s.steps.join("\n");
         el("task").textContent = s.text;
         el("result").textContent = s.result;
-        const busy = ["执行中", "等待审批", "测试中", "等待 Mac 确认"].includes(
-          s.status,
-        );
-        el("verify").hidden = busy || s.personal;
+        const busy = [
+          "执行中",
+          "等待审批",
+          "测试中",
+          "构建中",
+          "等待 Mac 确认",
+        ].includes(s.status);
+        el("verify").hidden = s.personal || s.queue.length >= 10;
+        el("verify").textContent = busy ? "排队运行项目测试" : "运行项目测试";
         if (s.personal) el("text").placeholder = "输入问题";
         el("changes").textContent = s.changes.length
           ? "已写入 · " + s.changes.join("、")
           : "";
         el("verification").hidden = !s.verification;
-        el("verification").textContent = s.verification;
-        el("form").hidden = busy;
+        el("verification").textContent = [s.verification, ...artifacts(s)].join(
+          "\n",
+        );
+        el("builds").replaceChildren();
+        if (s.queue.length < 10)
+          for (const [target, label] of Object.entries(s.builds)) {
+            const button = document.createElement("button");
+            button.textContent =
+              (busy ? "排队构建" : "申请构建") + " · " + label;
+            button.onclick = () => submit("build", target);
+            el("builds").append(button);
+          }
+        el("form").hidden = busy && (s.personal || s.queue.length >= 10);
+        el("form").querySelector("button").textContent = busy
+          ? "加入队列"
+          : "提交任务";
+        const open = new Set(
+          [...el("recent").querySelectorAll("details[open]")].map((d) => d.id),
+        );
+        el("recent").replaceChildren();
+        el("queue").replaceChildren();
+        for (const [index, job] of s.queue.entries()) {
+          const item = document.createElement("p");
+          item.textContent = "排队 " + (index + 1) + " · " + job.text;
+          const button = document.createElement("button");
+          button.textContent = "取消排队";
+          button.onclick = () => action("cancel", { id: job.taskId });
+          el("queue").append(item, button);
+        }
+        for (const job of s.recent) {
+          const details = document.createElement("details");
+          details.id = "job-" + job.taskId;
+          details.open = open.has(details.id);
+          const title = document.createElement("summary");
+          title.textContent =
+            new Date(job.ended).toLocaleTimeString() +
+            " · " +
+            job.status +
+            " · " +
+            job.text.slice(0, 55);
+          const log = document.createElement("pre");
+          log.textContent = [
+            job.text,
+            ...job.steps,
+            job.result,
+            job.verification,
+            ...artifacts(job),
+            ...job.changes,
+          ]
+            .filter(Boolean)
+            .join("\n");
+          details.append(title, log);
+          el("recent").append(details);
+        }
         el("stop").hidden = !busy;
         el("review").hidden = !s.review;
         if (s.review && s.review.id !== approval) {
@@ -214,17 +289,20 @@
           else sending = false;
         }
       }
-      function submit(path) {
+      function submit(path, target) {
         if (sending) return;
         const text = path === "start" ? el("text").value : "";
         if (path === "start" && !text.trim()) return;
         const old = JSON.parse(sessionStorage.getItem(pendingKey) || "null");
         const id =
-          old?.path === path && old.text === text
+          old?.path === path && old.text === text && old.target === target
             ? old.id
             : crypto.randomUUID();
-        sessionStorage.setItem(pendingKey, JSON.stringify({ id, path, text }));
-        action(path, { id, text });
+        sessionStorage.setItem(
+          pendingKey,
+          JSON.stringify({ id, path, text, target }),
+        );
+        action(path, { id, text, target, enqueue: true });
       }
       el("form").onsubmit = (e) => {
         e.preventDefault();

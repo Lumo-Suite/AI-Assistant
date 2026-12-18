@@ -50,6 +50,15 @@ class Vault {
       SecretKey(await compute(_derive, (password, salt))),
       salt,
     );
+    return (vault, await vault.readVersion(raw));
+  }
+
+  Future<Book> readVersion(String raw) async {
+    if (!raw.startsWith(prefix)) throw const FormatException('非加密账本');
+    final bytes = base64Decode(raw.substring(prefix.length));
+    if (bytes.length < 45 || !listEquals(bytes.sublist(0, 16), _salt)) {
+      throw const FormatException('版本使用不同的账本密钥');
+    }
     final box = SecretBox.fromConcatenation(
       bytes.sublist(16),
       nonceLength: 12,
@@ -57,9 +66,9 @@ class Vault {
     );
     final plain = await cipher.decrypt(
       box,
-      secretKey: vault._key,
+      secretKey: _key,
       aad: utf8.encode(prefix),
     );
-    return (vault, Book.decode(utf8.decode(plain)));
+    return Book.decode(utf8.decode(plain));
   }
 }

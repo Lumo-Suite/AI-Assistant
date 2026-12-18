@@ -225,7 +225,24 @@ ImportPlan parseRows(
         get(['商品说明', '商品', '摘要', '备注']),
       ].where((s) => s.isNotEmpty).toSet().join(' · ');
       final category = classify(get(['分类', '交易分类', '交易类型']) + note, positive);
-      accepted.add(Bill(date, category, positive ? cents : -cents, note));
+      final reference = get([
+        '交易单号',
+        '交易号',
+        '交易流水号',
+        '流水号',
+        '银行流水号',
+        '订单号',
+        '商户单号',
+      ]);
+      accepted.add(
+        Bill(
+          date,
+          category,
+          positive ? cents : -cents,
+          note,
+          reference: reference.isEmpty || reference == '-' ? null : reference,
+        ),
+      );
     } on FormatException catch (e) {
       skipped.add('$source第 ${index + i + 2} 行 · ${e.message}');
     }

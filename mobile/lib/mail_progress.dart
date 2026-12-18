@@ -1,4 +1,8 @@
 import 'ledger_data.dart';
+import 'inbox.dart';
+import 'mail_trips.dart';
+import 'microsoft_access.dart';
+import 'reconciliation.dart';
 import 'statement.dart';
 
 const mailServers = {
@@ -15,13 +19,39 @@ final billSubject = RegExp(
 );
 typedef MailLogin = (String, String, String);
 typedef MailHeader = ({int uid, int? size, String subject});
+const pendingLimit = 500;
+
+ImportPlan alreadyBooked(Book book, ImportPlan pending) =>
+    recordedMail(book, pending);
 
 class MailProgress {
-  MailProgress(this.login);
-  final MailLogin login;
+  MailProgress(MailLogin login) : _login = login;
+  MailLogin _login;
+  MailLogin get login => _login;
+  Future<String> microsoftToken(
+    Future<void> Function() checkpoint, {
+    required DateTime now,
+    required Future<MailGrant> Function(String) renew,
+  }) async {
+    if (login.$1 != microsoftImapHost) throw const FormatException('账户类型不匹配');
+    final old = MailGrant.decode(login.$3);
+    final next = await old.validAt(now, renew);
+    if (old != next) {
+      _login = (login.$1, login.$2, next.encode());
+      await checkpoint();
+    }
+    return next.access;
+  }
+
+  Inbox inbox = Inbox();
+  MailTrips trips = MailTrips();
   int? validity;
   int cursor = 0;
+  int? partialUid;
+  int offset = 0;
   int? lastSuccess;
+  int? lastAttempt;
+  bool paused = false;
   bool more = false;
   bool failed = false;
   final rows = <String, Bill>{};
@@ -35,9 +65,15 @@ class MailProgress {
     'host': login.$1,
     'user': login.$2,
     'password': login.$3,
+    if (inbox.enabled) 'inbox': inbox,
+    if (inbox.enabled && trips.enabled) 'trips': trips,
     'validity': validity,
     'cursor': cursor,
+    'partialUid': partialUid,
+    'offset': offset,
     'success': lastSuccess,
+    'attempt': lastAttempt,
+    'paused': paused,
     'more': more,
     'failed': failed,
     'rows': rows.values.toList(),
@@ -47,11 +83,17 @@ class MailProgress {
 
   factory MailProgress.decode(Map<String, dynamic> data) {
     final p = MailProgress((data['host'], data['user'], data['password']))
+      ..inbox = Inbox.decode(data['inbox'])
       ..validity = data['validity']
       ..cursor = data['cursor']
+      ..partialUid = data['partialUid']
+      ..offset = data['offset'] ?? 0
       ..lastSuccess = data['success']
+      ..lastAttempt = data['attempt'] ?? data['success']
+      ..paused = data['paused'] ?? false
       ..failed = data['failed']
       ..more = data['more'];
+    if (p.inbox.enabled) p.trips = MailTrips.decode(data['trips']);
     for (final raw in data['rows']) {
       final b = Bill.fromJson(raw);
       p.rows[b.id] = b;
@@ -93,6 +135,8 @@ class MailProgress {
       if (validity != null) warn('邮箱编号已重置，重新检查最近 50 封');
       validity = epoch;
       cursor = 0;
+      partialUid = null;
+      offset = 0;
     }
     more = true;
     final ordered = [...headers]..sort((a, b) => a.uid.compareTo(b.uid));
@@ -100,17 +144,30 @@ class MailProgress {
     for (final h in ordered) {
       if (h.uid <= cursor || h.uid > end) continue;
       if (billSubject.hasMatch(h.subject)) {
-        if (count >= 500 || fetched >= 10 || outOfTime()) return;
+        if (count >= pendingLimit || fetched >= 10 || outOfTime()) return;
         if (h.size == null || h.size! > 8 * 1024 * 1024) {
           warn('邮件 #${h.uid} · 大小未知或超过 8 MB');
         } else {
           fetched++;
           final plan = await read(h.uid);
-          for (final b in plan.rows) {
-            rows[b.id] = b;
-          }
-          for (final c in plan.positions) {
-            cards[c.id] = c;
+          // A UID is immutable within one UIDVALIDITY epoch. Re-read just
+          // that message when the next batch has room for the remaining rows.
+          final start = partialUid == h.uid ? offset : 0;
+          final length = plan.rows.length + plan.positions.length;
+          for (var i = start; i < length; i++) {
+            if (count >= pendingLimit) {
+              partialUid = h.uid;
+              offset = i;
+              await checkpoint();
+              return;
+            }
+            if (i < plan.rows.length) {
+              final b = plan.rows[i];
+              rows[b.id] = b;
+            } else {
+              final c = plan.positions[i - plan.rows.length];
+              cards[c.id] = c;
+            }
           }
           if (plan.skipped.isNotEmpty) {
             warn(
@@ -118,6 +175,8 @@ class MailProgress {
             );
           }
         }
+        partialUid = null;
+        offset = 0;
         cursor = h.uid;
         await checkpoint();
       } else {
@@ -125,6 +184,8 @@ class MailProgress {
       }
     }
     cursor = end;
+    partialUid = null;
+    offset = 0;
     more = false;
   }
 }

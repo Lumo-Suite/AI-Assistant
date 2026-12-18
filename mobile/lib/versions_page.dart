@@ -1,0 +1,201 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'actions.dart';
+import 'personal_storage.dart';
+import 'vault.dart';
+
+class VersionsPage extends StatefulWidget {
+  const VersionsPage({
+    super.key,
+    required this.store,
+    required this.slot,
+    this.vault,
+  });
+  final PersonalStorage store;
+  final String slot;
+  final Vault? vault;
+  @override
+  State<VersionsPage> createState() => _VersionsPageState();
+}
+
+class _VersionsPageState extends State<VersionsPage> {
+  late final versions = widget.store.versions(widget.slot);
+  late Future<DateTime?> rotated = widget.store.lastRotation();
+  bool busy = false;
+  String? error;
+  String label(String action) => switch (action) {
+    'lock' => '开启账本锁',
+    'migration' => '迁移完成',
+    'backup' => '迁移前备份',
+    'save' => '自动保存',
+    'sync' => '设备同步',
+    'family' => '家庭共享入账',
+    _ => '恢复自版本 ${action.split(':').last}',
+  };
+  Future<void> rotate() async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('更换本机存储密钥？'),
+        scrollable: true,
+        content: const Text('日程、账本、历史版本和授权记录将重新加密。账本密码、设备指纹和已导出文件保持不变。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(LucideIcons.keyRound),
+            onPressed: () => Navigator.pop(ctx, true),
+            label: const Text('确认更换'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true || !mounted || busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final removed = await widget.store.rotateKey();
+      if (!mounted) return;
+      rotated = widget.store.lastRotation();
+      if (!removed) error = '新密钥已生效，旧密钥尚未清除';
+    } catch (_) {
+      error = '密钥更换失败，请检查可用空间和存储权限';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> preview(SavedVersion item) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final p = await widget.store.preview(
+        widget.slot,
+        item.id,
+        vault: widget.vault,
+      );
+      if (!mounted) return;
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('恢复版本 ${item.id}？'),
+          scrollable: true,
+          content: Text(
+            [
+              (item.stamp.toString().substring(0, 19)),
+              if (widget.slot == ledgerKey) ...[
+                '流水数 · ${p.current.records} → ${p.target.records}',
+                '账户与账单 · ${p.current.positions} → ${p.target.positions}',
+                '净资产 · ¥${yuan(p.current.balance)} → ¥${yuan(p.target.balance)}',
+                '当前账本将被替换。',
+              ] else ...[
+                '事项数 · ${p.current.records} → ${p.target.records}',
+                '当前日程和自动化规则将被替换。',
+              ],
+            ].join('\n'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(LucideIcons.history),
+              label: const Text('确认恢复'),
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirm != true) return;
+      await widget.store.restore(p);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error = e is FormatException ? e.message : '版本校验失败，请重新打开',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy,
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(widget.slot == ledgerKey ? '账本历史版本' : '日程历史版本'),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: FutureBuilder<List<SavedVersion>>(
+              future: versions,
+              builder: (context, state) {
+                if (state.hasError) return const Center(child: Text('版本读取失败'));
+                if (!state.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final rows = state.data!;
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 40),
+                  children: [
+                    if (busy) const LinearProgressIndicator(),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('更换本机存储密钥'),
+                      leading: const Icon(LucideIcons.keyRound),
+                      subtitle: FutureBuilder<DateTime?>(
+                        future: rotated,
+                        builder: (_, state) => Text(
+                          state.hasError
+                              ? '读取失败'
+                              : state.data == null
+                              ? '本机加密'
+                              : '上次更换 · ${state.data.toString().substring(0, 19)}',
+                        ),
+                      ),
+                      onTap: busy ? null : rotate,
+                    ),
+                    const Divider(),
+                    if (error != null)
+                      Text(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    if (rows.isEmpty) const Center(child: Text('暂无历史版本')),
+                    for (final (i, row) in rows.indexed)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${row.stamp.toString().substring(0, 19)}${i == 0 ? " · 当前" : ""}',
+                        ),
+                        subtitle: Text('版本 ${row.id} · ${label(row.action)}'),
+                        trailing: i == 0
+                            ? null
+                            : const Icon(LucideIcons.history),
+                        onTap: busy || i == 0 ? null : () => preview(row),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

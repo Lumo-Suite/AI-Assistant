@@ -4,10 +4,24 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'personal_storage.dart';
+import 'versions_page.dart';
+import 'library_page.dart' show supportsLibrary;
 
 import 'agenda.dart';
+import 'itinerary.dart';
+import 'itinerary_page.dart';
+import 'memory_store.dart';
+import 'brief.dart';
+import 'daily_alert.dart';
 import 'mail_sync.dart';
+import 'workflow_page.dart';
+import 'care_alerts.dart';
+import 'care.dart';
+import 'meeting.dart';
+import 'automation.dart';
+import 'build_feed.dart';
 import 'desk.dart';
 import 'batch.dart';
 import 'remote.dart';
@@ -16,12 +30,20 @@ import 'planner.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   LucideIcons.forceCompileTimeTreeShaking();
-  runApp(Assistant(agenda: Agenda(SharedPreferencesAsync())));
+  if (supportsLibrary) personalPreferences = PersonalStorage.new;
+  runApp(
+    Assistant(
+      agenda: Agenda(personalPreferences()),
+      trips: supportsLibrary ? itineraryStore() : null,
+    ),
+  );
   startMailSync();
+  startSourceSync();
 }
 
 class Assistant extends StatelessWidget {
-  const Assistant({super.key, required this.agenda});
+  const Assistant({super.key, required this.agenda, this.trips});
+  final MemoryStore? trips;
   final Agenda agenda;
   ThemeData theme(Brightness brightness) {
     final colors = ColorScheme.fromSeed(
@@ -84,18 +106,51 @@ class Assistant extends StatelessWidget {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: theme(Brightness.light),
     darkTheme: theme(Brightness.dark),
-    home: Home(agenda: agenda),
+    home: Home(agenda: agenda, trips: trips),
   );
 }
 
 class Home extends StatefulWidget {
-  const Home({super.key, required this.agenda});
+  const Home({super.key, required this.agenda, this.trips});
+  final MemoryStore? trips;
   final Agenda agenda;
   @override
   State<Home> createState() => _HomeState();
 }
 
 class _HomeState extends State<Home> {
+  late final AppLifecycleListener careListener;
+  void refreshCare() {
+    unawaited(
+      CareAlerts.sync(careStore()).then<void>((_) {}, onError: (Object _) {}),
+    );
+  }
+
+  MemoryStore? get trips => widget.trips;
+  List<TravelEvent> events = [];
+  bool travelFailed = false;
+  int revision = 0;
+  Future<void> readTravel() async {
+    if (trips == null) return;
+    final token = ++revision;
+    try {
+      final next = travelEvents((await trips!.read()).map(Reservation.decode));
+      if (mounted && token == revision) {
+        setState(() {
+          events = next;
+          travelFailed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted && token == revision) {
+        setState(() {
+          events = [];
+          travelFailed = true;
+        });
+      }
+    }
+  }
+
   final quick = TextEditingController(),
       search = TextEditingController(),
       draft = TextEditingController();
@@ -145,14 +200,78 @@ class _HomeState extends State<Home> {
   }
 
   bool failed = false, loaded = false, saving = false;
+  bool checkingRules = false;
+  final buildFeed = BuildFeed();
+  Future<void> checkRules() async {
+    bool ready() =>
+        mounted &&
+        loaded &&
+        !saving &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (checkingRules || !ready() || widget.agenda.workflows.isEmpty) return;
+    checkingRules = true;
+    try {
+      final result = await autoRun(
+        widget.agenda,
+        ready: ready,
+        builds: buildFeed,
+      );
+      if (result > 0 && mounted) setState(() {});
+    } finally {
+      checkingRules = false;
+    }
+  }
+
   var today = day(DateTime.now());
   late final Timer clock;
   List<Entry> get entries => widget.agenda.entries;
+  bool showingBrief = false;
+  Future<void> brief() async {
+    if (!mounted || showingBrief || !loaded || saving) return;
+    showingBrief = true;
+    DailyAlert.open.value = false;
+    final request = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Brief(
+          agenda: widget.agenda,
+          trips: trips,
+          save: save,
+          edit: (entry) => edit(entry: entry),
+        ),
+      ),
+    );
+    showingBrief = false;
+    if (mounted && request != null) await ask(request);
+  }
+
+  void openAlert() {
+    if (DailyAlert.open.value && loaded && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && DailyAlert.open.value) brief();
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    DailyAlert.open.addListener(openAlert);
+    itineraryChanges.addListener(readTravel);
+    syncChanged.addListener(readTravel);
+    readTravel();
+    unawaited(DailyAlert.start().catchError((Object _) {}));
+    careListener = AppLifecycleListener(
+      onResume: () {
+        if (ModalRoute.of(context)?.isCurrent == true) refreshCare();
+      },
+    );
+    refreshCare();
     load();
     clock = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(checkRules());
       final now = day(DateTime.now());
       if (now != today) {
         setState(() {
@@ -167,6 +286,8 @@ class _HomeState extends State<Home> {
     try {
       await widget.agenda.read();
       if (mounted) setState(() => loaded = true);
+      if (mounted) unawaited(checkRules());
+      openAlert();
     } catch (_) {
       if (mounted) setState(() => failed = true);
     }
@@ -175,6 +296,10 @@ class _HomeState extends State<Home> {
   @override
   void dispose() {
     clock.cancel();
+    careListener.dispose();
+    DailyAlert.open.removeListener(openAlert);
+    itineraryChanges.removeListener(readTravel);
+    syncChanged.removeListener(readTravel);
     quick.dispose();
     search.dispose();
     draft.dispose();
@@ -441,6 +566,65 @@ class _HomeState extends State<Home> {
 
   Widget templateList() => Column(
     children: [
+      Wrap(
+        spacing: 8,
+        children: [
+          TextButton.icon(
+            icon: const Icon(LucideIcons.notebookPen),
+            label: const Text('会议与报告'),
+            onPressed: saving
+                ? null
+                : () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          MeetingPage(agenda: widget.agenda, save: save),
+                    ),
+                  ),
+          ),
+          if (widget.agenda.preferences is PersonalStorage)
+            IconButton(
+              tooltip: '日程历史版本',
+              icon: const Icon(LucideIcons.history),
+              onPressed: saving || checkingRules
+                  ? null
+                  : () async {
+                      final restored = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => VersionsPage(
+                            store: widget.agenda.preferences as PersonalStorage,
+                            slot: Agenda.key,
+                          ),
+                        ),
+                      );
+                      if (restored == true && mounted) {
+                        ScaffoldMessenger.of(context).clearSnackBars();
+                        setState(() => loaded = false);
+                        await load();
+                      }
+                    },
+            ),
+          TextButton.icon(
+            icon: const Icon(LucideIcons.workflow),
+            label: const Text('自动化规则'),
+            onPressed: saving
+                ? null
+                : () async {
+                    await Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => WorkflowPage(
+                          agenda: widget.agenda,
+                          builds: buildFeed,
+                        ),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+          ),
+        ],
+      ),
       heading('常用清单'),
       for (final (i, name) in templates.keys.indexed)
         ListTile(
@@ -559,6 +743,7 @@ class _HomeState extends State<Home> {
   }
 
   Widget schedule(bool wide) {
+    final journeys = events.where((e) => e.date == selected).toList();
     final due = entries.where((e) => e.date == selected).toList();
     final done = due.where((e) => e.done);
     final active = entries.where((e) => !e.done).toList()
@@ -588,7 +773,7 @@ class _HomeState extends State<Home> {
       WeekStrip(
         selected: selected,
         today: today,
-        marked: active.map((e) => e.date).toSet(),
+        marked: {...active.map((e) => e.date), ...events.map((e) => e.date)},
         choose: choose,
       ),
       const SizedBox(height: 18),
@@ -644,7 +829,15 @@ class _HomeState extends State<Home> {
             backgroundColor: colors.surfaceContainerHighest,
           ),
         ),
-      if (done.length == due.length)
+      if (travelFailed)
+        ListTile(
+          title: const Text('行程读取失败'),
+          trailing: const Icon(LucideIcons.refreshCw),
+          onTap: readTravel,
+        ),
+      for (final event in journeys)
+        TravelEventTile(event: event, store: trips!),
+      if (done.length == due.length && journeys.isEmpty)
         empty(
           due.isEmpty ? '暂无安排' : '当日事项已完成',
           due.isEmpty ? LucideIcons.calendarCheck : LucideIcons.circleCheck,
@@ -725,6 +918,8 @@ class _HomeState extends State<Home> {
                     : const CircularProgressIndicator(),
               ),
         RemotePanel(
+          buildFeed: buildFeed,
+          onBuildFailure: checkRules,
           draft: draft,
           saveResult: (text) => edit(initial: text),
           splitResult: batch,
@@ -762,6 +957,16 @@ class _HomeState extends State<Home> {
           ],
         ),
         actions: [
+          if (loaded)
+            IconButton(
+              tooltip: '消息中心',
+              onPressed: saving ? null : brief,
+              icon: Badge.count(
+                count: upcoming(entries, today).length,
+                isLabelVisible: upcoming(entries, today).isNotEmpty,
+                child: const Icon(LucideIcons.bell, size: 22),
+              ),
+            ),
           if (page < 2 && loaded)
             IconButton(
               tooltip: '批量添加',

@@ -69,7 +69,16 @@ ImportPlan invoice(String text, {bool xml = false}) {
       ? null
       : fingerprint('invoice:$number:$issued:$cents');
   return ImportPlan([
-    Bill(issued, classify(note, false), -cents, note, id: id),
+    Bill(
+      issued,
+      classify(note, false),
+      -cents,
+      note,
+      id: id,
+      voucher: number == null
+          ? null
+          : Voucher(number, issued, merchant ?? '电子发票'),
+    ),
   ], []);
 }
 
@@ -140,6 +149,10 @@ Future<ImportPlan> documentImport(Uint8List bytes, String name) async {
   if (!lower.endsWith('.pdf')) {
     throw const FormatException('请选择 PDF、XML 或 EML 文件');
   }
+  return financeText(await pdfText(bytes));
+}
+
+Future<String> pdfText(Uint8List bytes, {int? maxChars}) async {
   await pdfrxFlutterInitialize();
   final doc = await PdfDocument.openData(bytes);
   try {
@@ -150,10 +163,13 @@ Future<ImportPlan> documentImport(Uint8List bytes, String name) async {
     for (final page in doc.pages) {
       final content = await page.loadText();
       buffer.writeln(content?.fullText ?? '');
+      if (maxChars != null && buffer.length > maxChars) {
+        throw const FormatException('PDF 内容过长，请分段导入');
+      }
     }
     final text = buffer.toString();
-    if (text.trim().isEmpty) throw const FormatException('无文字层，请使用账单截图');
-    return financeText(text);
+    if (text.trim().isEmpty) throw const FormatException('无文字层，请先识别图片中的文字');
+    return text;
   } finally {
     await doc.dispose();
   }
@@ -208,8 +224,35 @@ Future<ImportPlan> parseMail(MimeMessage mail) async {
   } catch (_) {
     errors.add('邮件正文无法识别');
   }
+  // Keep invoice IDs shared with PDF/XML import. Identical purchases within
+  // a message need separate IDs, even when the amount and note are equal.
+  final source = fingerprint(
+    jsonEncode([
+      mail.getHeaderValue('message-id'),
+      mail.getHeaderValue('from'),
+      mail.getHeaderValue('date'),
+      mail.getHeaderValue('subject'),
+    ]),
+  );
+  final occurrences = <String, int>{};
+  Bill identify(Bill bill) {
+    if (bill.id.length == 64) return bill;
+    final fields = bill.toJson()..remove('id');
+    final seed = fingerprint(jsonEncode([source, fields]));
+    final index = occurrences.update(seed, (n) => n + 1, ifAbsent: () => 1);
+    return Bill(
+      bill.date,
+      bill.category,
+      bill.cents,
+      bill.note,
+      id: fingerprint('mail:$seed:$index'),
+      reference: bill.reference,
+      voucher: bill.voucher,
+    );
+  }
+
   return ImportPlan(
-    plans.expand((p) => p.rows).toList(),
+    plans.expand((p) => p.rows).map(identify).toList(),
     [...errors, ...plans.expand((p) => p.skipped)],
     {for (final p in plans.expand((p) => p.positions)) p.id: p}.values.toList(),
   );

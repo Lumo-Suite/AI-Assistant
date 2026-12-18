@@ -6,6 +6,40 @@ import 'package:ai_assistant/statement.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'large attachment resumes after restart including card and warning',
+    () async {
+      var p = MailProgress(('test.invalid', 'demo', 'test'));
+      final day = DateTime(2026, 12, 17);
+      final rows = List.generate(502, (i) => Bill(day, '交通', -100, '地铁$i'));
+      final card = Position(FinanceKind.card, '示例', 200, day);
+      Future<void> check() => p.process(
+        epoch: 1,
+        end: 9,
+        headers: [(uid: 9, size: 100, subject: '银行账单')],
+        read: (_) async => ImportPlan(rows, ['检查'], [card]),
+        checkpoint: () async {},
+        outOfTime: () => false,
+      );
+      await check();
+      expect(p.count, 500);
+      expect(p.more, isTrue);
+      expect(p.cursor, 0);
+      p.acknowledge(p.plan);
+      p = MailProgress.decode(jsonDecode(jsonEncode(p)));
+      await check();
+      expect(p.rows.keys, rows.skip(500).map((b) => b.id));
+      expect(p.cards.keys, [card.id]);
+      expect(p.cursor, 9);
+      expect(p.offset, 0);
+      expect(p.warnings, hasLength(1));
+      final saved = alreadyBooked(Book([rows.last], {}, [card]), p.plan);
+      p.acknowledge(saved);
+      expect(p.rows.keys, [rows[500].id]);
+      expect(p.cards, isEmpty);
+      expect(p.warnings, hasLength(1));
+    },
+  );
   const login = ('imap.gmail.com', 'demo@example.com', 'test');
   final date = DateTime(2026, 12, 15);
   ImportPlan plan(int uid) =>
