@@ -56,10 +56,14 @@ try {
   );
   await stage(marker, "writing");
   console.log("Stopped simulator fixture before SQLite commit");
+  await stage(marker, "rotating");
+  console.log("Verified write rollback and stopped during key rotation");
+  await stage(marker, "restoring");
+  console.log("Verified key recovery and stopped before restore commit");
   await stage(marker, "verified");
   unlinkSync(marker);
   console.log(
-    "Verified integrity, version count, encrypted ledger read and committed retry after relaunch",
+    "Verified integrity, version count, encrypted ledger, restore retry and audit after relaunch",
   );
 } finally {
   execFileSync(

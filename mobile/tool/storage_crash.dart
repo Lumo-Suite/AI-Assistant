@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_assistant/ledger_data.dart';
@@ -17,47 +18,89 @@ Future<void> main() async {
   final path = '${await getDatabasesPath()}/$name.db';
   final api = PersonalStorage(name: name, legacyPrefix: name);
   const base = '{"items":[],"budgets":{},"positions":[],"history":[]}';
-  final next =
-      '{"items":[],"budgets":{"2026-12":12345},"positions":[],"history":[]}';
+  final next = jsonEncode(
+    Book(
+      [Bill(DateTime(2026, 12, 18), '购物', -1234, 'fixture', id: 'crash')],
+      {'2026-12': 12345},
+    ),
+  );
+  PersonalStorage interrupted(String stage) => PersonalStorage(
+    name: name,
+    legacyPrefix: name,
+    beforeCommit: () async {
+      await marker.writeAsString(stage, flush: true);
+      await Completer<void>().future;
+    },
+  );
   try {
     if (!await marker.exists()) {
       if (await api.getString(ledgerKey) != null) {
         throw StateError('unexpected fixture data');
       }
       await api.setString(ledgerKey, base);
-      final writer = PersonalStorage(
-        name: name,
-        legacyPrefix: name,
-        beforeCommit: () async {
-          await marker.writeAsString('writing', flush: true);
-          await Completer<void>().future;
-        },
-      );
+      final writer = interrupted('writing');
       await writer.getString(ledgerKey);
       await writer.setString(ledgerKey, next);
       throw StateError('unexpected commit');
     }
-    if (await marker.readAsString() != 'writing') return;
+    final stage = await marker.readAsString();
+    if (!['writing', 'rotating', 'restoring'].contains(stage)) return;
     final actual = await api.getString(ledgerKey);
     final db = await api.open();
     final result = await db.rawQuery('PRAGMA integrity_check');
-    if (actual != base ||
+    final count = stage == 'writing' ? 1 : 2;
+    if (actual != (stage == 'writing' ? base : next) ||
         result.single.values.single != 'ok' ||
-        (await api.versions(ledgerKey)).length != 1 ||
-        (await db.query('chunks')).length != 1) {
+        (await api.versions(ledgerKey)).length != count ||
+        (await db.query('chunks')).length != count) {
       throw StateError('recovery failed');
     }
-    await api.setString(ledgerKey, next);
+    if (stage == 'writing') {
+      await api.setString(ledgerKey, next);
+      await interrupted('rotating').rotateKey();
+      throw StateError('unexpected key rotation');
+    }
+    if (stage == 'rotating') {
+      if (await api.lastRotation() != null ||
+          await PersonalStorage.secure.read(key: '$name.key.1') == null ||
+          !await api.rotateKey()) {
+        throw StateError('key rotation recovery failed');
+      }
+      final writer = interrupted('restoring');
+      await writer.getString(ledgerKey);
+      final source = (await writer.versions(ledgerKey)).last;
+      final plan = await writer.preview(ledgerKey, source.id);
+      if (plan.current.records != 1 || plan.target.records != 0) {
+        throw StateError('invalid preview');
+      }
+      await writer.restore(plan);
+      throw StateError('unexpected restore');
+    }
+    if (await api.lastRotation() == null ||
+        await PersonalStorage.secure.read(key: name) != null) {
+      throw StateError('wrong active key');
+    }
     await db.close();
     final fresh = PersonalStorage(name: name, legacyPrefix: name);
     final restored = Book.decode((await fresh.getString(ledgerKey))!);
     if (restored.budgets['2026-12'] != 12345 ||
+        restored.items.single.netCents != -1234 ||
         (await fresh.versions(ledgerKey)).length != 2) {
       throw StateError('retry failed');
+    }
+    final source = (await fresh.versions(ledgerKey)).last;
+    await fresh.restore(await fresh.preview(ledgerKey, source.id));
+    await (await fresh.open()).close();
+    final history = await api.versions(ledgerKey);
+    if (await api.getString(ledgerKey) != base ||
+        history.length != 3 ||
+        history.first.action != 'restore:${source.id}') {
+      throw StateError('restore audit mismatch');
     }
     await (await fresh.open()).close();
     await deleteDatabase(path);
     await PersonalStorage.secure.delete(key: name);
+    await PersonalStorage.secure.delete(key: '$name.key.1');
     await marker.writeAsString('verified', flush: true);
   } catch (e) {
     await marker.writeAsString('error: ${e.runtimeType} $e', flush: true);
