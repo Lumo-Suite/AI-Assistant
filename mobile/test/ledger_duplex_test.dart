@@ -112,6 +112,97 @@ void main() {
       expect(right.peer.cursor, 3);
     },
   );
+  final loopback = InternetAddress.loopbackIPv4;
+  Future<int> unusedPort() async {
+    final server = await ServerSocket.bind(loopback, 0);
+    final port = server.port;
+    await server.close();
+    return port;
+  }
+
+  test(
+    'receiver reopens after lost connection, syncs and stops at conflict',
+    () async {
+      final receiver = LedgerReceiver(session(b, Channel(a.public), book()));
+      addTearDown(receiver.close);
+      final signals = StreamController<LanTarget>();
+      final ready = StreamIterator(signals.stream);
+      final port = await unusedPort();
+      final done = receiver.listen(loopback, port, ready: signals.add);
+      expect(await ready.moveNext(), isTrue);
+      final socket = await Socket.connect(loopback, port);
+      await socket.first;
+      socket.destroy();
+      expect(await ready.moveNext(), isTrue);
+      expect(receiver.interruptions, 1);
+      final client = session(a, Channel(b.public), book('a'));
+      expect(await client.start(connect: ready.current), ExchangeResult.synced);
+      expect(await ready.moveNext(), isTrue);
+      expect(receiver.rounds, 1);
+      expect(receiver.session.book.items.single.id, 'a');
+      final other = session(a, client.peer, Book([], {'2026-12': 1000}));
+      expect(
+        await other.start(connect: ready.current),
+        ExchangeResult.reviewThere,
+      );
+      expect(await done, ExchangeResult.reviewHere);
+      expect(receiver.session.pending, isNotNull);
+      expect(receiver.session.book.items.single.id, 'a');
+      await ready.cancel();
+      await signals.close();
+    },
+  );
+  test('receiver closes on expiry and explicit cancellation', () async {
+    for (final stop in [false, true]) {
+      final receiver = LedgerReceiver(session(b, Channel(a.public), book()));
+      final port = await unusedPort();
+      var attempts = 0;
+      final result = await receiver
+          .listen(
+            loopback,
+            port,
+            duration: stop
+                ? const Duration(hours: 8)
+                : const Duration(milliseconds: 150),
+            ready: (_) {
+              attempts++;
+              if (stop) scheduleMicrotask(receiver.close);
+            },
+          )
+          .timeout(const Duration(seconds: 3));
+      expect(result, isNull);
+      expect(attempts, 1);
+      final replacement = await ServerSocket.bind(loopback, port);
+      await replacement.close();
+    }
+  });
+  test('receiver checks revocation before retrying lost stream', () async {
+    var revoked = false;
+    final receiver = LedgerReceiver(
+      LedgerExchange(
+        b,
+        Channel(a.public),
+        book(),
+        verify: (_) async {
+          if (revoked) throw const FormatException('撤权');
+        },
+        persist: (_, _) async => fail('unexpected persist'),
+      ),
+    );
+    final port = await unusedPort();
+    final ready = Completer<LanTarget>();
+    final done = expectLater(
+      receiver.listen(loopback, port, ready: ready.complete),
+      throwsA(isA<FormatException>().having((e) => e.message, 'reason', '撤权')),
+    );
+    await ready.future;
+    final socket = await Socket.connect(loopback, port);
+    await socket.first;
+    revoked = true;
+    socket.destroy();
+    await done;
+    expect(receiver.interruptions, 1);
+  });
   test('mismatched pairing cannot persist anything', () async {
     final wrong = await DeviceKey.create();
     final left = session(a, Channel(b.public), book('a'));

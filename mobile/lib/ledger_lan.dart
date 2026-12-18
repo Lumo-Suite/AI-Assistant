@@ -45,6 +45,10 @@ LanTarget lanTarget(String value) {
   return (address: address, port: port);
 }
 
+class _Disconnected extends FormatException {
+  const _Disconnected() : super('传输中断，请重试');
+}
+
 // Multiple frames can arrive in one TCP chunk, or one frame across many.
 class _Reader {
   _Reader(Socket socket) : chunks = StreamIterator(socket);
@@ -55,7 +59,7 @@ class _Reader {
     var offset = 0;
     while (offset < count) {
       if (remaining.isEmpty) {
-        if (!await chunks.moveNext()) throw const FormatException('传输中断，请重试');
+        if (!await chunks.moveNext()) throw const _Disconnected();
         remaining = chunks.current;
       }
       final n = min(count - offset, remaining.length);

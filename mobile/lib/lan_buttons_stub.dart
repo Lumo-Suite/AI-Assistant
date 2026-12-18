@@ -11,6 +11,7 @@ Future<DeltaReview?> duplexDialog(
   DeviceKey device,
   Channel peer,
   Book book, {
+  required bool allowHidden,
   required Future<void> Function(Channel) verify,
   required Future<void> Function(Channel, Book?) persist,
 }) async => null;

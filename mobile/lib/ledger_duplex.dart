@@ -2,6 +2,74 @@ part of 'ledger_lan.dart';
 
 enum ExchangeResult { synced, reviewHere, reviewThere }
 
+class LedgerReceiver {
+  LedgerReceiver(this.session);
+  LedgerExchange session;
+  bool _closed = false;
+  int rounds = 0, interruptions = 0;
+  void close() {
+    _closed = true;
+    session.close();
+  }
+
+  Future<ExchangeResult?> listen(
+    InternetAddress address,
+    int port, {
+    required void Function(LanTarget) ready,
+    Duration duration = const Duration(hours: 8),
+  }) async {
+    if (port < 1024 || port > 65535) {
+      throw const FormatException('端口须为 1024 至 65535');
+    }
+    final end = DateTime.now().add(duration);
+    final deadline = Timer(duration, close);
+    try {
+      while (!_closed) {
+        final remaining = end.difference(DateTime.now());
+        if (remaining <= Duration.zero) break;
+        var bound = false;
+        try {
+          final result = await session.start(
+            listen: address,
+            port: port,
+            wait: remaining,
+            ready: (target) {
+              bound = true;
+              ready(target);
+            },
+          );
+          if (_closed) break;
+          if (result != ExchangeResult.synced) return result;
+          rounds++;
+        } catch (e) {
+          if (_closed ||
+              e is TimeoutException && !DateTime.now().isBefore(end)) {
+            break;
+          }
+          // A lost stream may be resumed from the last committed cursor.
+          // Pairing, permission, binding and storage failures end the grant.
+          if (!bound || e is! _Disconnected && e is! SocketException) rethrow;
+          interruptions++;
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+        if (_closed) break;
+        session = LedgerExchange(
+          session.local,
+          session.peer,
+          session.book,
+          autoMerge: session.autoMerge,
+          verify: session.verify,
+          persist: session.persist,
+        );
+      }
+      return null;
+    } finally {
+      deadline.cancel();
+      close();
+    }
+  }
+}
+
 class LedgerExchange {
   LedgerExchange(
     this.local,

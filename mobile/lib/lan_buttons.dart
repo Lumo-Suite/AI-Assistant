@@ -19,15 +19,18 @@ Future<DeltaReview?> duplexDialog(
   DeviceKey device,
   Channel peer,
   Book book, {
+  required bool allowHidden,
+  Future<List<InternetAddress>> Function() addressesForDevice = lanAddresses,
   required Future<void> Function(Channel) verify,
   required Future<void> Function(Channel, Book?) persist,
 }) async {
-  final addresses = await lanAddresses();
+  final addresses = await addressesForDevice();
   if (!context.mounted) return null;
   return showDialog<DeltaReview>(
     context: context,
     barrierDismissible: false,
     builder: (_) => _Duplex(
+      allowHidden: allowHidden,
       addresses: addresses,
       fingerprint: device.fingerprint(peer.remote),
       create: (auto) => LedgerExchange(
@@ -44,6 +47,7 @@ Future<DeltaReview?> duplexDialog(
 
 class _Duplex extends StatefulWidget {
   const _Duplex({
+    required this.allowHidden,
     required this.addresses,
     required this.fingerprint,
     required this.create,
@@ -51,6 +55,7 @@ class _Duplex extends StatefulWidget {
   final List<InternetAddress> addresses;
   final String fingerprint;
   final LedgerExchange Function(bool) create;
+  final bool allowHidden;
   @override
   State<_Duplex> createState() => _DuplexState();
 }
@@ -58,6 +63,7 @@ class _Duplex extends StatefulWidget {
 class _DuplexState extends State<_Duplex> {
   bool host = false,
       continuous = false,
+      keepHidden = false,
       auto = false,
       working = false,
       finished = false,
@@ -67,16 +73,28 @@ class _DuplexState extends State<_Duplex> {
   String? status, error;
   late InternetAddress? selected = widget.addresses.firstOrNull;
   LedgerExchange? exchange;
+  LedgerReceiver? receiver;
   late final AppLifecycleListener lifecycle;
   @override
   void initState() {
     super.initState();
-    lifecycle = AppLifecycleListener(onPause: cancel, onHide: cancel);
+    lifecycle = AppLifecycleListener(
+      onPause: cancel,
+      onHide: () {
+        if (!(working &&
+            receiver != null &&
+            widget.allowHidden &&
+            keepHidden)) {
+          cancel();
+        }
+      },
+    );
   }
 
   void cancel() {
     if (!mounted || cancelled) return;
     cancelled = true;
+    receiver?.close();
     exchange?.close();
     if (!working) Navigator.pop(context);
   }
@@ -84,6 +102,7 @@ class _DuplexState extends State<_Duplex> {
   @override
   void dispose() {
     lifecycle.dispose();
+    receiver?.close();
     exchange?.close();
     super.dispose();
   }
@@ -97,7 +116,7 @@ class _DuplexState extends State<_Duplex> {
       setState(() => error = e.message);
       return;
     }
-    var session = widget.create(auto);
+    final session = widget.create(auto);
     exchange = session;
     setState(() {
       working = true;
@@ -105,49 +124,39 @@ class _DuplexState extends State<_Duplex> {
       status = '正在同步';
     });
     try {
-      final repeat = host && continuous;
-      final deadline = DateTime.now().add(const Duration(hours: 8));
-      var rounds = 0;
-      while (true) {
-        final remaining = deadline.difference(DateTime.now());
-        if (remaining <= Duration.zero) {
-          status = '等待已结束';
-          break;
-        }
-        final result = await session.start(
-          connect: target,
-          listen: host ? selected : null,
-          port: repeat ? int.tryParse(port) ?? -1 : 0,
-          wait: repeat ? remaining : const Duration(minutes: 2),
-          ready: (endpoint) {
-            if (mounted && !cancelled) {
-              setState(
-                () => status =
-                    '等待双向连接 · ${repeat ? "本次最多 8 小时 · 已同步 $rounds 次" : "2 分钟内有效"}\n${endpoint.address.address}:${endpoint.port}',
-              );
-            }
-          },
-        );
+      void ready(LanTarget endpoint) {
         if (!mounted || cancelled) return;
-        if (result == ExchangeResult.reviewHere) {
-          Navigator.pop(context, session.pending);
-          return;
-        }
-        status = result == ExchangeResult.reviewThere
-            ? '等待对方核对'
-            : '已同步 · 本机合并 ${session.merged} 项';
-        if (!repeat || result != ExchangeResult.synced) break;
-        rounds++;
-        session = LedgerExchange(
-          session.local,
-          session.peer,
-          session.book,
-          autoMerge: auto,
-          verify: session.verify,
-          persist: session.persist,
+        final current = receiver;
+        setState(
+          () => status = [
+            '等待双向连接 · ${current == null ? "2 分钟内有效" : "本次最多 8 小时"}',
+            if (current != null)
+              '已同步 ${current.rounds} 次 · 中断 ${current.interruptions} 次',
+            if (current != null && keepHidden) '已允许隐藏窗口接收',
+            '${endpoint.address.address}:${endpoint.port}',
+          ].join('\n'),
         );
-        exchange = session;
       }
+
+      final result = host && continuous
+          ? await (receiver = LedgerReceiver(
+              session,
+            )).listen(selected!, int.tryParse(port) ?? -1, ready: ready)
+          : await session.start(
+              connect: target,
+              listen: host ? selected : null,
+              ready: ready,
+            );
+      if (!mounted || cancelled) return;
+      if (result == ExchangeResult.reviewHere) {
+        Navigator.pop(context, (receiver?.session ?? session).pending);
+        return;
+      }
+      status = result == null
+          ? '等待已结束'
+          : result == ExchangeResult.reviewThere
+          ? '等待对方核对'
+          : '已同步 · 本机合并 ${session.merged} 项';
     } on TimeoutException {
       status = '等待已结束';
     } catch (e) {
@@ -222,12 +231,20 @@ class _DuplexState extends State<_Duplex> {
               ),
             if (host && selected != null) ...[
               SwitchListTile(
-                title: const Text('前台持续等待'),
+                title: Text(widget.allowHidden ? '持续等待' : '前台持续等待'),
                 subtitle: const Text('最长 8 小时，离开页面即停止'),
                 contentPadding: EdgeInsets.zero,
                 value: continuous,
                 onChanged: (v) => setState(() => continuous = v),
               ),
+              if (continuous && widget.allowHidden)
+                SwitchListTile(
+                  title: const Text('本次允许隐藏窗口接收'),
+                  subtitle: const Text('仅限当前配对设备，退出应用即停止'),
+                  contentPadding: EdgeInsets.zero,
+                  value: keepHidden,
+                  onChanged: (v) => setState(() => keepHidden = v),
+                ),
               if (continuous)
                 TextFormField(
                   initialValue: port,

@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -242,6 +242,8 @@ class _SyncPageState extends State<SyncPage> {
       identity!,
       peer,
       book,
+      allowHidden:
+          widget.vault == null && defaultTargetPlatform == TargetPlatform.macOS,
       verify: (current) => widget.store.verifyPeer(current, checkLedger: true),
       persist: (next, updated) async {
         final raw = updated == null
