@@ -613,10 +613,17 @@ export async function startRemote({
     server.once("error", reject).listen(0, host, resolve),
   );
   origin = "https://" + host + ":" + server.address().port;
-  const qr = await encode(
-    origin + "/#" + pair + "." + fingerprint.replaceAll(":", ""),
-    { width: 240, margin: 2 },
-  );
+  let qr;
+  try {
+    qr = await encode(
+      origin + "/#" + pair + "." + fingerprint.replaceAll(":", ""),
+      { width: 240, margin: 2 },
+    );
+  } catch (error) {
+    server.close();
+    server.closeAllConnections();
+    throw error;
+  }
   return {
     origin,
     decide,
