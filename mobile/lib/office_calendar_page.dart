@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'actions.dart';
 import 'cloud_calendar.dart';
 import 'office_calendar.dart';
+import 'office_robot_page.dart';
 import 'planner.dart';
 
 Future<void> shareOffice(BuildContext context, String text) async {
@@ -15,7 +16,18 @@ Future<void> shareOffice(BuildContext context, String text) async {
     builder: (ctx) => AlertDialog(
       scrollable: true,
       title: const Text('分享预览'),
-      content: SelectableText(text),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextButton.icon(
+            icon: const Icon(LucideIcons.bot),
+            label: const Text('群机器人'),
+            onPressed: () => Navigator.pop(ctx, 'robot'),
+          ),
+          SelectableText(text),
+        ],
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx),
@@ -41,6 +53,13 @@ Future<void> shareOffice(BuildContext context, String text) async {
     ),
   );
   if (destination == null || !context.mounted) return;
+  if (destination == 'robot') {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => OfficeRobotPage(text: text)),
+    );
+    return;
+  }
   try {
     await officeChannel.invokeMethod<void>('share', {
       'text': text,
