@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:ai_assistant/ledger_background.dart';
 import 'package:ai_assistant/ledger_lan.dart';
@@ -42,6 +43,32 @@ void main() {
     await PersonalStorage.secure.delete(key: '$name.device');
     await PersonalStorage.secure.delete(key: '$name.key.1');
     await PersonalStorage.secure.delete(key: '$name.key.2');
+  });
+  testWidgets('health summary file opens after recipient key reload', (
+    t,
+  ) async {
+    final directory = await Directory.systemTemp.createTemp('health-share');
+    try {
+      final file = File('${directory.path}/summary.health');
+      final recipient = await storage().identity();
+      final sender = await DeviceKey.create();
+      final summary = HealthSummary('成员甲', ['费用 19.99']);
+      await file.writeAsBytes(
+        await summary.seal(sender, recipient.public),
+        flush: true,
+      );
+      expect(await file.readAsString(), isNot(contains('成员甲')));
+      await (await storage().open()).close();
+      final opened = await HealthSummary.open(
+        await storage().identity(),
+        sender.public,
+        await file.readAsBytes(),
+      );
+      expect(opened.member, '成员甲');
+      expect(opened.lines, ['费用 19.99']);
+    } finally {
+      await directory.delete(recursive: true);
+    }
   });
   testWidgets(
     'scheduled encrypted ledger, fixed port reuse, revoked and stale permission',

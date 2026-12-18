@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:ai_assistant/care.dart';
 import 'package:ai_assistant/lab_report.dart';
 import 'package:ai_assistant/medical_history.dart';
+import 'package:ai_assistant/health_share_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -70,6 +71,19 @@ void main() {
       expect(find.text('医疗费用 · ¥19.99'), findsOneWidget);
       expect(find.text('复查记录'), findsOneWidget);
       expect(find.text('挂号费'), findsNothing);
+      await tester.tap(find.byTooltip('分享健康摘要'));
+      await tester.pumpAndSettle();
+      final share = tester.widget<HealthSharePage>(
+        find.byType(HealthSharePage),
+      );
+      expect(share.member, '本人');
+      expect(share.lines, hasLength(3));
+      expect(share.lines.join(), contains('血红蛋白'));
+      for (final excluded in ['sample.txt', '家人', '药费', '挂号费', '饮水']) {
+        expect(share.lines.join(), isNot(contains(excluded)));
+      }
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.tap(find.text('sample.txt'));
       await tester.pumpAndSettle();
       expect(find.textContaining('专业医务人员复核'), findsOneWidget);

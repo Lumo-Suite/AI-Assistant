@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'actions.dart';
 import 'care.dart';
+import 'health_share_page.dart';
 import 'lab_report.dart';
 import 'memory_store.dart';
 
@@ -97,7 +98,41 @@ class _MedicalHistoryState extends State<MedicalHistory> {
         .toList();
     final cost = entries.fold<int>(0, (n, e) => n + (e.care?.cents ?? 0));
     return Scaffold(
-      appBar: AppBar(title: const Text('家庭健康档案')),
+      appBar: AppBar(
+        title: const Text('家庭健康档案'),
+        actions: [
+          IconButton(
+            icon: const Icon(LucideIcons.fileInput),
+            tooltip: '查看加密摘要',
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const HealthSharePage()),
+            ),
+          ),
+          if (entries.isNotEmpty)
+            IconButton(
+              icon: const Icon(LucideIcons.share2),
+              tooltip: '分享健康摘要',
+              onPressed: () {
+                final name = member!;
+                final lines = <String>[
+                  for (final e in entries)
+                    if (e.care case final c?)
+                      '${isoDay(e.date)} · ${c.kind.label} · ${c.title}${c.cents == null ? "" : " · ¥${yuan(c.cents!)}"}'
+                    else
+                      for (final v in e.lab!.values)
+                        '${isoDay(e.date)} · ${v.name} ${v.value} ${v.unit}\n参考区间 ${v.lower} ~ ${v.upper}${v.outside ? " · 请联系专业医务人员复核" : ""}',
+                ];
+                Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => HealthSharePage(member: name, lines: lines),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

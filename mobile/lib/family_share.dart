@@ -212,6 +212,37 @@ class FamilyChange {
 }
 
 const familyFileLimit = 4 * 1024 * 1024;
+
+class HealthSummary {
+  HealthSummary(this.member, Iterable<String> lines)
+    : lines = List.unmodifiable(lines) {
+    if (member.trim().isEmpty ||
+        member.length > 200 ||
+        this.lines.isEmpty ||
+        this.lines.length > 500 ||
+        this.lines.any((s) => s.trim().isEmpty || s.length > 8192)) {
+      throw const FormatException('请核对成员与所选摘要，每次最多 500 条');
+    }
+  }
+  final String member;
+  final List<String> lines;
+  Future<Uint8List> seal(DeviceKey sender, String recipient) => _seal(
+    sender,
+    recipient,
+    'health-summary-v1',
+    {'member': member, 'lines': lines},
+  );
+  static Future<HealthSummary> open(
+    DeviceKey recipient,
+    String sender,
+    Uint8List packet,
+  ) async {
+    final (from, data) = await _open(recipient, 'health-summary-v1', packet);
+    if (from != sender) throw const FormatException('发送设备不匹配');
+    return HealthSummary(data['member'], List<String>.from(data['lines']));
+  }
+}
+
 List<int> _aad(String type, String from, String to) =>
     utf8.encode(jsonEncode(['family-v1', type, from, to]));
 Future<Uint8List> _seal(
