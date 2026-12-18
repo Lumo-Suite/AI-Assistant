@@ -1,6 +1,6 @@
 {
   "name": "ai-assistant",
-  "version": "1.0.0-beta.10",
+  "version": "1.0.0-beta.11",
   "description": "macOS 个人 AI 助理",
   "private": true,
   "main": "desktop/main.mjs",

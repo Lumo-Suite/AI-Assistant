@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, realpath, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, realpath, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,6 +41,10 @@ try {
       return "";
     },
     approve: async (address) => address === host,
+    approveTable: async (url, index) =>
+      url === "https://example.org/report" && index === 1,
+    fetchTable: async () =>
+      "<table><tr><th>类别</th><th>总计</th></tr><tr><td>交通</td><td>75</td></tr></table>",
     approveBuild: async (detail) => {
       approvals++;
       return (
@@ -91,9 +95,22 @@ try {
   });
   assert.equal(code, 0);
   assert.equal(approvals, 2);
-  assert.deepEqual(events, ["构建失败", "构建通过"]);
+  const expected = ["构建失败", "构建通过"];
+  if (simulator) {
+    expected.push("已完成");
+    const report = remote.snapshot().recent[0];
+    assert.equal(report.type, "table");
+    assert.equal(
+      await readFile(join(root, report.changes[0]), "utf8"),
+      '\uFEFF"类别","总计"\r\n"交通","75"\r\n',
+    );
+    console.log("Verified phone-reviewed CSV and desktop file contents");
+  }
+  assert.deepEqual(events, expected);
   console.log(
-    "Pinned HTTPS and mobile build feed passed, 2 approvals, 2 completion callbacks, artifact SHA-256 verified",
+    "Pinned HTTPS and mobile build feed passed, 2 build approvals, " +
+      events.length +
+      " completion callbacks, artifact SHA-256 verified",
   );
 } finally {
   fixture?.close();

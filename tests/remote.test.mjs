@@ -26,6 +26,7 @@ import { startRemote } from "../desktop/remote.mjs";
 import { createProject } from "../desktop/new-project.mjs";
 import { verifyProject, diagnose } from "../desktop/verify.mjs";
 import { projectAction, revertEdit } from "../desktop/project.mjs";
+import { tableSource, exportTable } from "../desktop/web-table.mjs";
 
 function project(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "assistant-project-")));
@@ -37,6 +38,120 @@ function project(t) {
   );
   return root;
 }
+test("web table requires both approvals and rejects ambiguous layouts", async (t) => {
+  for (const url of [
+    "https://127.0.0.1/test",
+    "http://example.org",
+    "https://example.org:8080",
+    "https://user@example.org",
+    "https://example.org/?q=test",
+    "https://example.local/",
+  ]) {
+    assert.throws(() => tableSource(url));
+  }
+  const root = project(t);
+  const options = {
+    root,
+    signal: new AbortController().signal,
+    approve: async () => false,
+    progress: () => {},
+    review: async () => false,
+  };
+  const job = {
+    url: "https://example.org/report",
+    index: 1,
+    taskId: randomUUID(),
+  };
+  let visits = 0;
+  const read = async () => {
+    visits++;
+    return "<table><tr><td>Report</td></tr></table>";
+  };
+  await assert.rejects(exportTable(options, job, read), /拒绝读取/);
+  assert.equal(visits, 0);
+  options.approve = async () => true;
+  await assert.rejects(exportTable(options, job, read), /拒绝/);
+  assert.equal(visits, 1);
+  await assert.rejects(
+    exportTable(
+      options,
+      job,
+      async () => '<table><tr><td colspan="2">x</td></tr></table>',
+    ),
+    /规则表格/,
+  );
+  const path = join(root, "table-" + job.taskId + ".csv");
+  assert.equal(existsSync(path), false);
+  writeFileSync(path, "keep");
+  await assert.rejects(exportTable(options, job, read), /已存在/);
+  assert.equal(readFileSync(path, "utf8"), "keep");
+});
+
+test("phone exports a reviewed table, verifies CSV and undoes only its own file", async (t) => {
+  const root = project(t);
+  let pair,
+    approvals = 0;
+  const remote = await startRemote({
+    root,
+    home: root,
+    host: "127.0.0.1",
+    profile: {},
+    changed: () => {},
+    approve: async () => true,
+    encode: async (url) => {
+      pair = url;
+      return "";
+    },
+    approveTable: async (url, index) => {
+      approvals++;
+      return url === "https://example.org/report" && index === 2;
+    },
+    fetchTable: async () =>
+      '<table><tr><td>unused</td></tr></table><table><tr><th>商品</th><th>单价</th></tr><tr><td>A,"B"<span hidden>hidden</span></td><td> -3.50</td></tr><tr><td>=1+1</td><td>2</td></tr></table>',
+  });
+  t.after(() => remote.close());
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 320, height: 680 },
+  });
+  page.setDefaultTimeout(12000);
+  await page.goto(pair);
+  await page.getByText("网页表格转 CSV").click();
+  await page.locator("#source").fill("https://example.org/report");
+  await page.locator("#tableIndex").fill("2");
+  await page.getByText("申请导出表格").click();
+  await page.locator("#diff").waitFor();
+  const file = remote.snapshot().review.path;
+  assert.equal(existsSync(join(root, file)), false);
+  assert.equal(approvals, 1);
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await page.getByText("允许本次写入").click();
+  await page
+    .locator("#verification")
+    .filter({ hasText: "CSV 已核验" })
+    .waitFor();
+  const bytes = readFileSync(join(root, file));
+  assert.equal(
+    bytes.toString(),
+    '\uFEFF"商品","单价"\r\n"A,""B""","-3.50"\r\n"\'=1+1","2"\r\n',
+  );
+  const state = remote.snapshot();
+  assert.equal(
+    state.artifacts[0].sha256,
+    createHash("sha256").update(bytes).digest("hex"),
+  );
+  assert.equal(state.recent[0].index, 2);
+  assert.deepEqual(state.recent[0].changes, [file]);
+  await remote.undo(state.edits[0].id, async () => true);
+  assert.equal(existsSync(join(root, file)), false);
+});
+
 test("failure guidance cites a matching line and omits speculative advice", () => {
   assert.match(
     diagnose("exit 1\nsrc/index.ts:10 error TS2345: invalid type"),

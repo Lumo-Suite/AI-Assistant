@@ -152,6 +152,32 @@ void main() {
     );
     expect(actions, hasLength(1));
     expect(feed.active(DateTime.now()), isEmpty);
+    await tap(find.text('网页表格转 CSV'));
+    await t.enterText(
+      find.byType(TextFormField).first,
+      'https://example.org/report',
+    );
+    await t.tap(find.text('申请导出表格'));
+    await t.pump(const Duration(milliseconds: 450));
+    await waitFor(find.text('允许本次写入'));
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SelectableText && w.data?.contains('"交通","75"') == true,
+      ),
+      findsWidgets,
+    );
+    await t.ensureVisible(find.text('允许本次写入'));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('允许本次写入'));
+    final csvHash = sha256
+        .convert(utf8.encode('\uFEFF"类别","总计"\r\n"交通","75"\r\n'))
+        .toString();
+    await waitFor(
+      find.byWidgetPredicate(
+        (w) => w is SelectableText && w.data?.contains(csvHash) == true,
+      ),
+    );
+    expect(actions, hasLength(1));
     await t.pumpWidget(const SizedBox());
     draft.dispose();
   }, skip: _port == 0);

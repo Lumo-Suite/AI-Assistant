@@ -532,6 +532,86 @@ class _ComputerPaneState extends State<_ComputerPane> {
     );
   }
 
+  Future<void> webTable() async {
+    final current = client;
+    final form = GlobalKey<FormState>();
+    var url = '', index = 1;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('网页表格转 CSV'),
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: '公开 HTTPS 网址',
+                  hintText: 'https://example.org/report',
+                ),
+                onChanged: (v) => url = v.trim(),
+                validator: (_) {
+                  final uri = Uri.tryParse(url);
+                  return uri == null ||
+                          uri.scheme != 'https' ||
+                          !uri.host.contains('.') ||
+                          uri.userInfo.isNotEmpty ||
+                          uri.hasQuery ||
+                          uri.hasFragment ||
+                          uri.port != 443 ||
+                          url.length > 1500
+                      ? '请核对网址，不能含查询参数'
+                      : null;
+                },
+              ),
+              TextFormField(
+                initialValue: '1',
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: '表格序号'),
+                onChanged: (v) => index = int.tryParse(v) ?? 0,
+                validator: (_) =>
+                    index < 1 || index > 100 ? '请输入 1 至 100' : null,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(ctx, true);
+            },
+            child: const Text('申请导出表格'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted && client == current) await sendTable(url, index);
+  }
+
+  Future<void> sendTable(String url, int index) async {
+    final target = 'table:$index:$url';
+    if (pendingId == null || pendingTarget != target) {
+      pendingId = const Uuid().v4();
+      pendingTarget = target;
+      pendingText = null;
+    }
+    await request('table', {
+      'url': url,
+      'index': index,
+      'id': pendingId,
+      'enqueue': true,
+    });
+  }
+
   void submit(bool test, {String? target}) {
     final text = test || target != null ? null : widget.draft.text.trim();
     if (text != null && (text.isEmpty || text.length > 8000)) {
@@ -597,6 +677,10 @@ class _ComputerPaneState extends State<_ComputerPane> {
         current != client ||
         confirmed != true ||
         pendingId != null) {
+      return;
+    }
+    if (job['type'] == 'table') {
+      await sendTable(job['url'], job['index']);
       return;
     }
     if (job['type'] == 'build') {
@@ -825,6 +909,12 @@ class _ComputerPaneState extends State<_ComputerPane> {
             TextButton(
               onPressed: posting ? null : () => submit(true),
               child: Text(busy ? '排队运行项目测试' : '请求电脑运行项目测试'),
+            ),
+          if (!personal && state['tables'] == true)
+            OutlinedButton.icon(
+              icon: const Icon(LucideIcons.table2),
+              label: const Text('网页表格转 CSV'),
+              onPressed: posting ? null : webTable,
             ),
           if (!personal && builds.isNotEmpty)
             for (final item in builds.entries)

@@ -504,6 +504,23 @@ function start() {
             home,
             profile: { ...profile, secret: undefined, key: unlock(profile) },
             changed: () => emit({ type: "remote" }),
+            approveTable: async (url, index) => {
+              show();
+              const answer = await dialog.showMessageBox(main, {
+                type: "question",
+                message: "允许读取网页并向配对手机展示表格？",
+                detail: [
+                  url,
+                  "第 " + index + " 张表格",
+                  "项目目录 " + project,
+                  "不使用登录状态。保存 CSV 前会再次核对内容。",
+                ].join("\n"),
+                buttons: ["取消", "读取表格"],
+                defaultId: 0,
+                cancelId: 0,
+              });
+              return answer.response === 1;
+            },
             approveGithub: async (message, detail) => {
               show();
               const answer = await dialog.showMessageBox(main, {

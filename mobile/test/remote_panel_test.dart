@@ -7,6 +7,7 @@ class Fixture implements RemoteClient {
   Fixture(this.origin);
   final String origin;
   final sent = <String>[];
+  final tables = <Map<String, dynamic>>[];
   bool closed = false, drop = false;
   int revision = 0;
   final queue = <Map<String, dynamic>>[];
@@ -18,6 +19,11 @@ class Fixture implements RemoteClient {
     Map<String, dynamic> body,
   ) async {
     if (path == 'pair') return {};
+    if (path == 'table') {
+      tables.add(body);
+      queue.add({'taskId': body['id'], 'text': '网页表格'});
+      revision++;
+    }
     if (path == 'start') {
       expect(body['enqueue'], isTrue);
       sent.add(body['text']);
@@ -38,6 +44,7 @@ class Fixture implements RemoteClient {
       'project': '同名项目',
       'text': '正在运行 $origin',
       'personal': false,
+      'tables': true,
       'status': '执行中',
       'taskId': 'active',
       'changes': [],
@@ -51,6 +58,66 @@ class Fixture implements RemoteClient {
 }
 
 void main() {
+  testWidgets(
+    'phone requests a table from the selected project without losing a draft',
+    (t) async {
+      t.view.physicalSize = const Size(320, 680);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final draft = TextEditingController(text: '项目草稿');
+      final client = Fixture('https://192.168.1.1:4444');
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RemotePanel(
+              draft: draft,
+              saveResult: (_) {},
+              splitResult: (_) {},
+              createClient: (_) => client,
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(String text) async {
+        final item = find.text(text);
+        await t.ensureVisible(item);
+        await t.pump(const Duration(milliseconds: 50));
+        await t.tap(item);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 500));
+        await t.pump();
+      }
+
+      await tap('输入配对链接');
+      await t.enterText(
+        find.byType(TextField).last,
+        '${client.origin}/#${"a" * 32}.${"b" * 64}',
+      );
+      await tap('配对');
+      await tap('网页表格转 CSV');
+      await t.enterText(
+        find.byType(TextFormField).first,
+        'https://example.org/report?query=test',
+      );
+      await tap('申请导出表格');
+      expect(client.tables, isEmpty);
+      expect(find.textContaining('不能含查询参数'), findsOneWidget);
+      await t.enterText(
+        find.byType(TextFormField).first,
+        'https://example.org/report',
+      );
+      await t.enterText(find.byType(TextFormField).last, '2');
+      await tap('申请导出表格');
+      expect(client.tables.single['url'], 'https://example.org/report');
+      expect(client.tables.single['index'], 2);
+      expect(client.tables.single['enqueue'], isTrue);
+      expect(draft.text, '项目草稿');
+      expect(client.sent, isEmpty);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      draft.dispose();
+    },
+  );
   testWidgets(
     'multiple computers keep drafts and request acknowledgements isolated',
     (t) async {

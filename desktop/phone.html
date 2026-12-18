@@ -33,6 +33,7 @@
         overflow: auto;
       }
       button,
+      input,
       textarea {
         font: inherit;
         padding: 10px 14px;
@@ -43,6 +44,7 @@
       button {
         cursor: pointer;
       }
+      input,
       textarea {
         width: 100%;
         margin-bottom: 10px;
@@ -104,6 +106,29 @@
       <p id="result"></p>
       <p id="changes"></p>
       <button id="verify">运行项目测试</button>
+      <details id="tables" hidden>
+        <summary>网页表格转 CSV</summary>
+        <form id="tableForm">
+          <label
+            >公开 HTTPS 网址<input
+              type="url"
+              required
+              id="source"
+              placeholder="https://example.org/report"
+              maxlength="1500"
+          /></label>
+          <label
+            >表格序号<input
+              type="number"
+              id="tableIndex"
+              min="1"
+              max="100"
+              required
+              value="1"
+          /></label>
+          <button>申请导出表格</button>
+        </form>
+      </details>
       <div id="builds"></div>
       <pre id="verification" hidden></pre>
       <section id="queue"></section>
@@ -175,6 +200,7 @@
           "等待 Mac 确认",
         ].includes(s.status);
         el("verify").hidden = s.personal || s.queue.length >= 10;
+        el("tables").hidden = !s.tables || s.personal || s.queue.length >= 10;
         el("verify").textContent = busy ? "排队运行项目测试" : "运行项目测试";
         if (s.personal) el("text").placeholder = "输入问题";
         el("changes").textContent = s.changes.length
@@ -309,6 +335,22 @@
         submit("start");
       };
       el("verify").onclick = () => submit("verify");
+      el("tableForm").onsubmit = (e) => {
+        e.preventDefault();
+        if (sending) return;
+        const url = el("source").value.trim();
+        const index = Number(el("tableIndex").value);
+        const old = JSON.parse(sessionStorage.getItem(pendingKey) || "null");
+        const id =
+          old?.path === "table" && old.url === url && old.index === index
+            ? old.id
+            : crypto.randomUUID();
+        sessionStorage.setItem(
+          pendingKey,
+          JSON.stringify({ id, path: "table", url, index }),
+        );
+        action("table", { url, index, id, enqueue: true });
+      };
       el("retry").onclick = () => action("status");
       el("text").oninput = () =>
         sessionStorage.setItem(draftKey, el("text").value);

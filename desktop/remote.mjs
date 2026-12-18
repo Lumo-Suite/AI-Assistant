@@ -11,6 +11,7 @@ import { runTurn } from "./harness.mjs";
 import { join } from "node:path";
 import { projectTurn, revertEdit } from "./project.mjs";
 import { githubRepository, githubWorkspace } from "./github.mjs";
+import { exportTable, tableSource } from "./web-table.mjs";
 
 export function addresses() {
   return Object.values(networkInterfaces())
@@ -33,6 +34,8 @@ export async function startRemote({
   approve,
   approveTest,
   approveBuild,
+  approveTable,
+  fetchTable,
   approveGithub,
   onComplete,
   recovery,
@@ -141,6 +144,7 @@ export async function startRemote({
     }
   }
   const state = {
+    tables: !personal && Boolean(approveTable),
     github: Boolean(github),
     builds: approveBuild && !personal ? await buildChoices(root) : {},
     artifacts: [],
@@ -184,7 +188,7 @@ export async function startRemote({
     state.queue = remaining;
     if (job.type === "verify") void verify(job.taskId);
     else if (job.type === "build") void build(job.taskId, job.target);
-    else void start(job.text, job.taskId);
+    else void start(job.text, job.taskId, job.type === "table" ? job : null);
   }
   function recover(id, discard) {
     const job = deferred.find((j) => j.taskId === id);
@@ -201,6 +205,7 @@ export async function startRemote({
     if (job.type === "build" && !Object.hasOwn(state.builds, job.target))
       throw Error("当前项目不支持该构建目标");
     if (job.type === "verify" && !approveTest) throw Error("项目测试不可用");
+    if (job.type === "table" && !state.tables) throw Error("网页表格不可用");
     launch(job, [], rest);
   }
   function decide(id, allow) {
@@ -240,13 +245,16 @@ export async function startRemote({
     controller = null;
     const { taskId, status, text, result, steps, changes, verification } =
       state;
-    const work = type === "start";
+    const work = type === "start" || type === "table";
     remember({
       taskId,
       status,
       type,
       text,
       target,
+      ...(type === "table"
+        ? { url: activeJob.url, index: activeJob.index }
+        : {}),
       artifacts: state.artifacts,
       result: result.slice(0, 32000),
       steps,
@@ -271,7 +279,7 @@ export async function startRemote({
       update({ queue: [] });
     }
   }
-  async function start(text, taskId = randomUUID()) {
+  async function start(text, taskId = randomUUID(), table = null) {
     if (
       stopped ||
       reverting ||
@@ -285,7 +293,7 @@ export async function startRemote({
     const { signal } = controller;
     update({
       taskId,
-      status: "执行中",
+      status: table ? "等待 Mac 确认" : "执行中",
       artifacts: [],
       text,
       steps: [],
@@ -294,7 +302,7 @@ export async function startRemote({
       verification: "",
     });
     try {
-      const result = await (personal ? ask : run)({
+      const context = {
         root,
         home,
         profile,
@@ -321,7 +329,30 @@ export async function startRemote({
               review: { id: randomUUID(), path, diff },
             });
           }),
-      });
+      };
+      let result;
+      if (table) {
+        const artifact = await exportTable(
+          {
+            ...context,
+            approve: async (url, index) => {
+              const yes = await approveTable(url, index);
+              signal.throwIfAborted();
+              if (yes) update({ status: "执行中" });
+              return yes;
+            },
+          },
+          table,
+          fetchTable,
+        );
+        result =
+          "表格已导出 · " + artifact.rows + " 行 · " + artifact.columns + " 列";
+        update({
+          changes: [artifact.path],
+          artifacts: [artifact],
+          verification: "CSV 已核验",
+        });
+      } else result = await (personal ? ask : run)(context);
       signal.throwIfAborted();
       update({ status: "已完成", result });
     } catch (error) {
@@ -335,7 +366,7 @@ export async function startRemote({
         pending = null;
       }
       update({ review: null });
-      finish("start");
+      finish(table ? "table" : "start");
     }
   }
   async function build(taskId, target) {
@@ -491,6 +522,7 @@ export async function startRemote({
         }
         if (
           req.url === "/start" ||
+          req.url === "/table" ||
           req.url === "/verify" ||
           req.url === "/build"
         ) {
@@ -522,7 +554,24 @@ export async function startRemote({
             )
               return reply(400, { error: "构建目标不可用" });
             const type = req.url.slice(1);
+            if (type === "table") {
+              if (
+                !state.tables ||
+                !Number.isInteger(input.index) ||
+                input.index < 1 ||
+                input.index > 100
+              )
+                return reply(400, { error: "请检查网页表格权限与序号" });
+              try {
+                input.url = tableSource(input.url);
+              } catch (error) {
+                return reply(400, { error: error.message });
+              }
+            }
             const job = {
+              ...(type === "table"
+                ? { url: input.url, index: input.index }
+                : {}),
               taskId: input.id,
               type,
               created: Date.now(),
@@ -531,7 +580,9 @@ export async function startRemote({
                   ? input.text
                   : type === "build"
                     ? "构建 · " + state.builds[input.target]
-                    : "项目测试",
+                    : type === "table"
+                      ? "网页表格 · 第 " + input.index + " 张 · " + input.url
+                      : "项目测试",
               target: type === "build" ? input.target : undefined,
             };
             try {

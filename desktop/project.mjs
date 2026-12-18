@@ -64,8 +64,8 @@ async function target(root, path, allowMissing = false) {
   }
   return current;
 }
-async function readCode(file) {
-  if (!extensions.has(extname(file).slice(1).toLowerCase()))
+async function readCode(file, table = false) {
+  if (!table && !extensions.has(extname(file).slice(1).toLowerCase()))
     throw Error("请选择源码或文本文档");
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
@@ -85,10 +85,15 @@ async function readCode(file) {
   }
 }
 export async function projectAction(
-  { root, signal, review, record },
+  { root, signal, review, record, createTable = false },
   { op, path = ".", text, offset = 0 },
 ) {
   signal.throwIfAborted();
+  if (
+    createTable &&
+    (op !== "write" || !/^table-[a-f0-9-]{36}\.csv$/i.test(path))
+  )
+    throw Error("表格路径无效");
   if ((await realpath(root)) !== root) throw Error("项目目录已变化");
   const file = await target(root, path, op === "write" || op === "mkdir");
   if (op === "list")
@@ -107,7 +112,8 @@ export async function projectAction(
   }
   let before;
   try {
-    before = await readCode(file);
+    before = await readCode(file, createTable);
+    if (createTable) throw Error("导出文件已存在，请核对历史任务");
   } catch (error) {
     if (op !== "write" || error.code !== "ENOENT") throw error;
   }
@@ -128,7 +134,11 @@ export async function projectAction(
   if (!(await review(path, diff))) throw Error("改动已拒绝");
   signal.throwIfAborted();
   const temporary = join(dirname(file), ".assistant-" + randomUUID());
-  const handle = await open(temporary, "wx", before?.mode ?? 0o644);
+  const handle = await open(
+    temporary,
+    "wx",
+    before?.mode ?? (createTable ? 0o600 : 0o644),
+  );
   try {
     try {
       await handle.writeFile(text);
@@ -152,11 +162,22 @@ export async function projectAction(
   }
   record?.({
     path,
-    kind: "file",
+    kind: createTable ? "table" : "file",
     before,
     after: { text, mode: (await lstat(file)).mode & 0o777 },
   });
   return "已保存 " + path;
+}
+
+export async function verifyTable(root, path, text) {
+  if (
+    !/^table-[a-f0-9-]{36}\.csv$/i.test(path) ||
+    (await realpath(root)) !== root
+  )
+    throw Error("项目目录或路径已变化");
+  const actual = await readCode(await target(root, path), true);
+  if (actual.text !== text) throw Error("导出后文件已变化，请核对");
+  return Buffer.from(actual.text);
 }
 
 export async function revertEdit({ root, signal, approve }, edit) {
@@ -175,7 +196,7 @@ export async function revertEdit({ root, signal, approve }, edit) {
       )
         throw Error("目录已变化或非空");
     } else {
-      const current = await readCode(file);
+      const current = await readCode(file, kind === "table");
       if (current.text !== after.text || current.mode !== after.mode)
         throw Error("文件已变化，不能撤销");
     }
