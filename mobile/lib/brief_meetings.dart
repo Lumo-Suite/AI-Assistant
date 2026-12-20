@@ -198,6 +198,7 @@ class BriefMeetingsState extends State<BriefMeetings> {
           agenda: widget.agenda,
           save: widget.save,
           initialNote: note,
+          initialDate: now,
         ),
       ),
     );

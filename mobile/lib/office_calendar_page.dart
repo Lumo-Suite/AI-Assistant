@@ -76,6 +76,8 @@ Future<void> shareOffice(BuildContext context, String text) async {
   }
 }
 
+typedef CalendarNote = ({DateTime date, String text});
+
 class OfficeCalendarPage extends StatefulWidget {
   const OfficeCalendarPage({
     super.key,
@@ -387,16 +389,16 @@ class _OfficeCalendarPageState extends State<OfficeCalendarPage> {
                       trailing: IconButton(
                         tooltip: '追加到会议笔记',
                         icon: const Icon(LucideIcons.notebookPen),
-                        onPressed: () => Navigator.pop(
-                          context,
-                          [
+                        onPressed: () => Navigator.pop<CalendarNote>(context, (
+                          date: date,
+                          text: [
                             isoDay(date),
                             e.period(date),
                             e.title,
                             if (e.location.isNotEmpty) e.location,
                             e.source.name,
                           ].join(' · '),
-                        ),
+                        )),
                       ),
                     ),
                 ],

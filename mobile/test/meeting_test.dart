@@ -183,6 +183,126 @@ void main() {
       expect(m.warnings, hasLength(2));
     },
   );
+  test(
+    'spoken minutes separate assignees and keep ambiguous dates for review',
+    () {
+      final date = DateTime(2026, 12, 31);
+      final m = Minutes(
+        '结论是通过评审。小陈负责明天发合同，小王负责下星期一交付。行动项是本周五复盘。待办：今天或明天检查\n任务：核对发票\n任务：核对发票',
+        date,
+        [Entry('核对发票', date)],
+      );
+      expect(m.decisions, {'结论是通过评审'});
+      expect(m.tasks.map((t) => t.title), ['小陈负责发合同', '小王负责交付', '复盘', '核对发票']);
+      expect(m.tasks.map((t) => t.date), [
+        DateTime(2027, 1, 1),
+        DateTime(2027, 1, 4),
+        DateTime(2027, 1, 1),
+        date,
+      ]);
+      expect(m.warnings, ['待办：今天或明天检查']);
+      expect(m.undated, {m.tasks.last.id});
+      expect(
+        Minutes('待办：明天检查', DateTime(2200, 12, 31), []).warnings,
+        hasLength(1),
+      );
+    },
+  );
+  testWidgets(
+    'a calendar note anchors relative deadlines and requires a date for undated items',
+    (t) async {
+      final store = DraftState();
+      final written = <Entry>[];
+      await t.pumpWidget(
+        MaterialApp(
+          home: MeetingPage(
+            agenda: Agenda(TestDraft(store)),
+            initialNote: '评审会议',
+            initialDate: DateTime(2026, 12, 31, 16),
+            save: (entries) async {
+              written.addAll(entries);
+              return true;
+            },
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('2026-12-31'), findsOneWidget);
+      await t.enterText(find.byType(TextField), '评审会议\n待办：明天发合同\n待办：核对发票');
+      await t.pump(const Duration(seconds: 1));
+      expect(jsonDecode(store.value!)['date'], '2026-12-31');
+      Future<void> tap(String label) async {
+        final item = find.text(label);
+        await t.ensureVisible(item);
+        await t.pumpAndSettle();
+        await t.tap(item);
+        await t.pumpAndSettle();
+      }
+
+      await tap('提取纪要');
+      expect(find.text('2027-01-01'), findsOneWidget);
+      await tap('核对发票');
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tap('Cancel');
+      expect(find.text('加入日程 · 1 项'), findsOneWidget);
+      await tap('核对发票');
+      await tap('OK');
+      await tap('加入日程 · 2 项');
+      expect(written.map((e) => e.date), [
+        DateTime(2027, 1, 1),
+        DateTime(2026, 12, 31),
+      ]);
+    },
+  );
+  for (final choice in ['取消', '沿用草稿 2026-12-18', '使用会议日 2026-12-31']) {
+    testWidgets('meeting date mismatch $choice', (t) async {
+      t.view.physicalSize = const Size(320, 568);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      const old = '{"date":"2026-12-18","text":"旧笔记"}';
+      final store = DraftState()..value = old;
+      await t.pumpWidget(
+        MaterialApp(
+          home: MeetingPage(
+            agenda: Agenda(TestDraft(store)),
+            initialNote: '新会议',
+            initialDate: DateTime(2026, 12, 31),
+            save: (_) async => true,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text(choice));
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 1));
+      if (choice == '取消') {
+        expect(store.value, old);
+        expect(store.attempts, 0);
+      } else {
+        final saved = jsonDecode(store.value!);
+        expect(
+          saved['date'],
+          choice.endsWith('31') ? '2026-12-31' : '2026-12-18',
+        );
+        expect(saved['text'], '旧笔记\n新会议');
+      }
+    });
+  }
+  test(
+    'spoken deadlines keep the first word of the action across year boundaries',
+    () {
+      final m = Minutes(
+        '待办：明天前往机场\n待办：大后天前提交申请\n行动项：下下周日确认名单',
+        DateTime(2026, 12, 31),
+        [],
+      );
+      expect(m.tasks.map((t) => (t.title, t.date)), [
+        ('前往机场', DateTime(2027, 1, 1)),
+        ('提交申请', DateTime(2027, 1, 3)),
+        ('确认名单', DateTime(2027, 1, 17)),
+      ]);
+    },
+  );
   test('weekly and monthly boundaries respect year transition', () {
     final entries = [
       Entry('a', DateTime(2026, 12, 27)),

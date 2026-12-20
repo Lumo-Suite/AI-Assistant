@@ -232,6 +232,13 @@ void main() {
     await prefs.setStringList(briefCalendarKey, [sourceKey(source)]);
     await show(t);
     await tap(t, find.text('选题讨论1'));
+    expect(find.text('选择纪要日期'), findsOneWidget);
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      '已有草稿',
+    );
+    expect(await prefs.getString('meetings.draft.v1'), raw);
+    await tap(t, find.text('沿用草稿 2024-01-03'));
     final text = t.widget<TextField>(find.byType(TextField)).controller!.text;
     expect(text, startsWith('已有草稿\n'));
     expect(text, contains('选题讨论1'));

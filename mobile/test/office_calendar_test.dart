@@ -110,6 +110,40 @@ void main() {
     expect(find.text('Google'), findsNothing);
     expect(t.takeException(), isNull);
   });
+  testWidgets(
+    'calendar selection returns the displayed day with the matching event',
+    (t) async {
+      CalendarNote? chosen;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  chosen = await Navigator.push<CalendarNote>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => OfficeCalendarPage(initial: date),
+                    ),
+                  );
+                },
+                child: const Text('打开日历'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tap(t, find.text('打开日历'));
+      await tap(t, find.text('工作'));
+      await tap(t, find.text('查看当日安排'));
+      await tap(t, find.byTooltip('追加到会议笔记').first);
+      expect(chosen?.date, date);
+      expect(chosen?.text, contains('2026-12-18'));
+      expect(chosen?.text, contains('a 会议 9'));
+      expect(chosen?.text, contains('会议室'));
+      expect(chosen?.text, contains('工作'));
+    },
+  );
   testWidgets('refusing permission preserves the meeting draft', (t) async {
     allowed = false;
     final state = DraftState();

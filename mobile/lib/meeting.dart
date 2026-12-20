@@ -48,31 +48,48 @@ String workReport(List<Entry> entries, Period period, DateTime anchor) {
 }
 
 class Minutes {
+  static final _decision = RegExp(
+    r'^(?:(?:决定事项|决定|决议|结论|确认|decision)\s*[:：]|(?:决定事项|决定|决议|结论)(?:是|为|，|\s))',
+    caseSensitive: false,
+  );
+  static final _action = RegExp(
+    r'^(?:(?:待办|行动项|任务|跟进|TODO|Action item)\s*[:：]|(?:待办事项|行动项|待办)(?:是|为|，|\s))\s*',
+    caseSensitive: false,
+  );
+  static final _boundary = RegExp(
+    r'[。；;！？!?，,]\s*(?=(?:决定事项|决定|决议|结论|确认|待办事项|待办|行动项|任务|跟进|TODO|Action item|decision)(?:是|为|，|\s|[:：])|[\u4e00-\u9fffA-Za-z]{1,10}负责)',
+    caseSensitive: false,
+  );
+  static final _dates = RegExp(
+    r'(?<!\d)(\d{4})[-年/](\d{1,2})[-月/](\d{1,2})(?!\d)日?',
+  );
+  static final _offsets = RegExp(
+    r'今天|明天|大?后天|(?:本周|这周|下下?周|本星期|下下?星期)[一二三四五六日天]',
+  );
+
   Minutes(String text, DateTime anchor, Iterable<Entry> existing) {
     final seen = existing.map((e) => (day(e.date), e.title)).toSet();
-    for (final original in const LineSplitter().convert(text)) {
+    final pending = <String>{};
+    for (final original
+        in const LineSplitter()
+            .convert(text)
+            .expand((line) => line.split(_boundary))) {
       final line = original.trim().replaceFirst(
         RegExp(r'^(?:[-*•]|\d+[.)、])\s*'),
         '',
       );
       if (line.isEmpty) continue;
-      if (RegExp(
-        r'^(?:决定|决议|结论|确认|决定事项|decision)\s*[:：]',
-        caseSensitive: false,
-      ).hasMatch(line)) {
+      if (_decision.hasMatch(line)) {
         decisions.add(line);
         continue;
       }
-      final marker = RegExp(
-        r'^(?:待办|行动项|任务|跟进|TODO|Action item)\s*[:：]\s*',
-        caseSensitive: false,
-      );
-      if (!marker.hasMatch(line) && !line.contains('负责')) continue;
-      var content = line.replaceFirst(marker, '').trim();
-      final dates = RegExp(
-        r'(?<!\d)(\d{4})[-年/](\d{1,2})[-月/](\d{1,2})(?!\d)日?',
-      ).allMatches(content);
-      final offsets = RegExp('今天|明天|后天|下周[一二三四五六日天]').allMatches(content);
+      if (!_action.hasMatch(line) && !line.contains('负责')) continue;
+      var content = line
+          .replaceFirst(_action, '')
+          .replaceFirst(RegExp(r'[。；;]$'), '')
+          .trim();
+      final dates = _dates.allMatches(content);
+      final offsets = _offsets.allMatches(content);
       if (dates.length + offsets.length > 1) {
         warnings.add(line);
         continue;
@@ -93,13 +110,34 @@ class Minutes {
           continue;
         }
       } else if (relative != null) {
-        date = recognize(relative[0]!, anchor);
+        final token = relative[0]!;
+        if (token == '大后天') {
+          date = day(anchor, 3);
+        } else if (token.endsWith('天') && token.length == 2) {
+          date = recognize(token, anchor);
+        } else {
+          final weekday = '一二三四五六日'.indexOf(
+            token.endsWith('天') ? '日' : token[token.length - 1],
+          );
+          final weeks = token.startsWith('下下')
+              ? 2
+              : token.startsWith('下')
+              ? 1
+              : 0;
+          date = day(anchor, 7 * weeks + 1 - anchor.weekday + weekday);
+        }
+      }
+      if (date != null && (date.year < 2000 || date.year > 2200)) {
+        warnings.add(line);
+        continue;
       }
       final token = explicit?[0] ?? relative?[0];
       if (token != null) {
         content = content
             .replaceFirst(
-              RegExp('(?:截止(?:于)?[：:]?\\s*)?${RegExp.escape(token)}前?'),
+              RegExp(
+                '(?:截止(?:于)?[：:]?\\s*)?${RegExp.escape(token)}(?:前(?!往|进|来|台|端|期|景))?',
+              ),
               '',
             )
             .replaceAll(RegExp(r'\s+'), ' ')
@@ -110,7 +148,9 @@ class Minutes {
         continue;
       }
       final due = date ?? day(anchor);
-      if (!seen.add((due, content))) continue;
+      if (date == null ? !pending.add(content) : !seen.add((due, content))) {
+        continue;
+      }
       final entry = Entry(content, due);
       tasks.add(entry);
       if (date == null) undated.add(entry.id);
@@ -128,8 +168,10 @@ class MeetingPage extends StatefulWidget {
     required this.agenda,
     required this.save,
     this.initialNote,
+    this.initialDate,
   });
   final String? initialNote;
+  final DateTime? initialDate;
   final Agenda agenda;
   final Future<bool> Function(List<Entry>) save;
   @override
@@ -181,10 +223,7 @@ class _MeetingPageState extends State<MeetingPage> {
     } finally {
       if (mounted) setState(() => busy = false);
       if (mounted && draftReady && widget.initialNote != null) {
-        appendNote(widget.initialNote!);
-        if (date != day(DateTime.now())) {
-          setState(() => status = '沿用原草稿日期，请核对行动项日期');
-        }
+        await appendCalendar(widget.initialNote!, widget.initialDate ?? date);
       }
     }
   }
@@ -319,15 +358,49 @@ class _MeetingPageState extends State<MeetingPage> {
 
   Future<void> calendar() async {
     if (!await prepare() || !mounted) return;
-    final note = await Navigator.push<String>(
+    final note = await Navigator.push<CalendarNote>(
       context,
       MaterialPageRoute(builder: (_) => OfficeCalendarPage(initial: date)),
     );
     if (!mounted || note == null) return;
-    appendNote(note);
+    await appendCalendar(note.text, note.date);
   }
 
-  void appendNote(String note, {bool allowRepeat = false}) {
+  Future<void> appendCalendar(String note, DateTime meeting) async {
+    if (text.text.split('\n').contains(note)) return;
+    final incoming = day(meeting);
+    var anchor = incoming;
+    if (text.text.trim().isNotEmpty && incoming != date) {
+      final choice = await showDialog<DateTime>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          title: const Text('选择纪要日期'),
+          content: const Text('追加后，整份笔记中的“明天”“下周”等相对日期都将按所选日期计算。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, date),
+              child: Text('沿用草稿 ${isoDay(date)}'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(LucideIcons.calendarDays),
+              onPressed: () => Navigator.pop(ctx, incoming),
+              label: Text('使用会议日 ${isoDay(incoming)}'),
+            ),
+          ],
+        ),
+      );
+      if (choice == null || !mounted) return;
+      anchor = choice;
+    }
+    appendNote(note, anchor: anchor);
+  }
+
+  void appendNote(String note, {bool allowRepeat = false, DateTime? anchor}) {
     if (!allowRepeat && text.text.split('\n').contains(note)) return;
     final next = [if (text.text.isNotEmpty) text.text, note].join('\n');
     if (next.length > 50000) {
@@ -335,8 +408,20 @@ class _MeetingPageState extends State<MeetingPage> {
       return;
     }
     setState(() {
+      if (anchor != null) date = anchor;
       text.text = next;
       edited();
+    });
+  }
+
+  Future<void> chooseDeadline(Minutes m, int index) async {
+    final task = m.tasks[index];
+    final picked = await chooseDay(context, task.date);
+    if (picked == null || !mounted || result != m) return;
+    setState(() {
+      m.tasks[index] = task.reschedule(picked);
+      m.undated.remove(task.id);
+      selected.add(task.id);
     });
   }
 
@@ -346,7 +431,10 @@ class _MeetingPageState extends State<MeetingPage> {
     final seen = existing.map((e) => (day(e.date), e.title)).toSet();
     final extra = result!.tasks
         .where(
-          (e) => selected.contains(e.id) && seen.add((day(e.date), e.title)),
+          (e) =>
+              selected.contains(e.id) &&
+              !result!.undated.contains(e.id) &&
+              seen.add((day(e.date), e.title)),
         )
         .toList();
     setState(() => busy = true);
@@ -596,6 +684,8 @@ class _MeetingPageState extends State<MeetingPage> {
                         value: selected.contains(t.id),
                         onChanged: busy
                             ? null
+                            : m.undated.contains(t.id)
+                            ? (_) => chooseDeadline(m, i)
                             : (v) => setState(() {
                                 if (v == true) {
                                   selected.add(t.id);
@@ -606,23 +696,12 @@ class _MeetingPageState extends State<MeetingPage> {
                         contentPadding: EdgeInsets.zero,
                         title: Text(t.title),
                         subtitle: Text(
-                          '${isoDay(t.date)}${m.undated.contains(t.id) ? " · 截止日待确认" : ""}',
+                          m.undated.contains(t.id) ? '截止日待确认' : isoDay(t.date),
                         ),
                         secondary: IconButton(
                           icon: const Icon(LucideIcons.calendarDays),
                           tooltip: '调整截止日',
-                          onPressed: busy
-                              ? null
-                              : () async {
-                                  final d = await chooseDay(context, t.date);
-                                  if (d != null && mounted) {
-                                    setState(() {
-                                      m.tasks[i] = t.reschedule(d);
-                                      m.undated.remove(t.id);
-                                      selected.add(t.id);
-                                    });
-                                  }
-                                },
+                          onPressed: busy ? null : () => chooseDeadline(m, i),
                         ),
                       ),
                   ],
