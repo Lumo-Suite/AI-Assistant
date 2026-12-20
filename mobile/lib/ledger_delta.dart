@@ -245,6 +245,18 @@ class DeltaRow {
       : name.startsWith('budget:')
       ? '预算 ${name.substring(7)}'
       : '流水';
+
+  String billOutcome(bool useRemote) {
+    final chosen = useRemote ? remote : local;
+    if (chosen == null) return useRemote ? '确认后删除本机流水' : '确认后保留本机删除状态';
+    final bill = Bill.fromJson(chosen);
+    final action = useRemote
+        ? (local == null && conflict ? '恢复流水' : '采用对方')
+        : '保留本机';
+    return '确认后$action · ¥${yuan(bill.cents)}'
+        '${bill.netCents == bill.cents ? "" : " · 退款后净额 ¥${yuan(bill.netCents)}"}';
+  }
+
   String describe(dynamic v) {
     if (v == null) return '无记录';
     if (name.startsWith('item:')) {

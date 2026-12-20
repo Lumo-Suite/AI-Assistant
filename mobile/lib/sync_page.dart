@@ -577,6 +577,21 @@ class _DeltaPageState extends State<DeltaPage> {
                                 }
                               }),
                             ),
+                            if (row.name.startsWith('item:') &&
+                                row.needsDecision &&
+                                choices.containsKey(row.name))
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  row.billOutcome(choices[row.name]!),
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                      ),
+                                ),
+                              ),
                           ],
                         ],
                       );

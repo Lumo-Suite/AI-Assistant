@@ -8,7 +8,8 @@ if (!/^emulator-\d+$/.test(android) || !/^[\da-f-]{36}$/i.test(ios)) {
   throw new Error('Expected Android emulator ID and iOS simulator UUID')
 }
 const peers = new Map()
-const routes = new Map([['/ios','/android'],['/listen0','/connect0'],['/listen1','/connect1']])
+const routes = new Map([['/ios','/android']])
+for (let i=0; i<7; i++) routes.set('/listen'+i, '/connect'+i)
 const started = Promise.withResolvers()
 const broker = createServer(async (req, res) => {
   const path = req.url
@@ -51,7 +52,7 @@ try {
   const first=test(android)
   await Promise.race([started.promise,first.then(()=>{throw new Error('No Android participant')})])
   await Promise.all([first,test(ios)])
-  console.log('Both platforms verified two entries, idle reconnect and revocation')
+  console.log('Both platforms verified conflict cancellation, retry, selected amounts, deletion, idle reconnect and revocation')
 } finally {
   for(const child of children) if(child.exitCode===null) child.kill()
   broker.closeAllConnections()

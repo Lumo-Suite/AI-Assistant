@@ -244,9 +244,34 @@ void main() {
       await t.pumpWidget(MaterialApp(home: DeltaPage(review: review)));
       expect(find.text('流水 · 冲突'), findsOneWidget);
       expect(find.text('确认同步 · 0/1'), findsOneWidget);
+      expect(find.textContaining('确认后'), findsNothing);
       await t.tap(find.text('保留本机'));
       await t.pumpAndSettle();
       expect(find.text('确认同步 · 1/1'), findsOneWidget);
+      expect(find.text('确认后保留本机 · ¥-1.00'), findsOneWidget);
+      await t.tap(find.text('采用对方'));
+      await t.pumpAndSettle();
+      expect(find.text('确认后采用对方 · ¥-1.50'), findsOneWidget);
+      expect(find.textContaining('确认后保留本机'), findsNothing);
+    },
+  );
+  test(
+    'deletion versus edit shows the selected outcome and only arrived refunds',
+    () {
+      final edited = jsonDecode(
+        jsonEncode(
+          book(500).items.single.withRefunds([
+            Refund(100, date, arrived: true),
+            Refund(200, date, arrived: false),
+          ]),
+        ),
+      );
+      final restore = DeltaRow('item:item', null, edited, true);
+      expect(restore.billOutcome(false), '确认后保留本机删除状态');
+      expect(restore.billOutcome(true), '确认后恢复流水 · ¥-5.00 · 退款后净额 ¥-4.00');
+      final remove = DeltaRow('item:item', edited, null, true);
+      expect(remove.billOutcome(true), '确认后删除本机流水');
+      expect(remove.billOutcome(false), '确认后保留本机 · ¥-5.00 · 退款后净额 ¥-4.00');
     },
   );
 }

@@ -6,6 +6,15 @@ import 'package:ai_assistant/ledger_data.dart';
 import 'package:ai_assistant/ledger_delta.dart';
 import 'package:ai_assistant/ledger_lan.dart';
 import 'package:ai_assistant/personal_storage.dart';
+import 'package:ai_assistant/sync_page.dart';
+import 'package:flutter/material.dart'
+    show
+        MaterialApp,
+        MaterialPageRoute,
+        SizedBox,
+        GlobalKey,
+        NavigatorState,
+        FilledButton;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:sqflite/sqflite.dart';
@@ -54,7 +63,59 @@ void main() {
       ], {});
       await db.setString(ledgerKey, jsonEncode(original));
       await db.exchange(Channel(remote));
-      for (var i = 0; i < 2; i++) {
+      final sender = (await db.peers()).single.canSend(identity);
+      Future<Book?> decide(DeltaReview review, {String? choice}) async {
+        final nav = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          MaterialApp(navigatorKey: nav, home: const SizedBox()),
+        );
+        final result = nav.currentState!.push<Book>(
+          MaterialPageRoute(builder: (_) => DeltaPage(review: review)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('确认同步 · 0/1'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byWidgetPredicate((w) => w is FilledButton),
+              )
+              .onPressed,
+          isNull,
+        );
+        if (choice == null) {
+          await tester.pageBack();
+        } else {
+          await tester.tap(find.text(choice));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(choice == '保留本机' ? '确认后保留本机 · ¥-12.34' : '确认后删除本机流水'),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('确认同步 · 1/1'));
+        }
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+        return result;
+      }
+
+      for (var i = 0; i < 7; i++) {
+        if (i == 2 || i == 5 && sender) {
+          final before = Book.decode((await db.getString(ledgerKey))!);
+          final edit = before.copy(
+            items: [
+              before.items.singleWhere((e) => e.id == 'android'),
+              if (i == 2)
+                Bill(
+                  DateTime(2026, 12, 18),
+                  '购物',
+                  sender ? -1999 : -1234,
+                  'test',
+                  id: 'ios',
+                ),
+            ],
+          );
+          await db.setString(ledgerKey, jsonEncode(edit));
+        }
         final book = Book.decode((await db.getString(ledgerKey))!);
         final exchange = LedgerExchange(
           identity,
@@ -77,20 +138,67 @@ void main() {
             : await exchange.start(
                 connect: lanTarget(await meet('connect$i', '')),
               );
-        expect(result, ExchangeResult.synced);
-        expect(exchange.merged, i == 0 ? 1 : 0);
+        final reviewing = i == 2 || i == 3 || i == 5;
+        if (reviewing) {
+          expect(
+            result,
+            sender ? ExchangeResult.reviewThere : ExchangeResult.reviewHere,
+          );
+          expect(exchange.merged, 0);
+          expect(await db.getString(ledgerKey), jsonEncode(book));
+          if (!sender) {
+            final review = exchange.pending!;
+            final row = review.rows.single;
+            expect(row.name, 'item:ios');
+            expect(row.local['cents'], -1234);
+            expect(row.conflict, i != 5);
+            if (i == 5) {
+              expect(row.remote, isNull);
+            } else {
+              expect(row.remote['cents'], -1999);
+            }
+            final selected = await decide(
+              review,
+              choice: switch (i) {
+                3 => '保留本机',
+                5 => '接受删除',
+                _ => null,
+              },
+            );
+            if (i == 2) {
+              expect(selected, isNull);
+            } else {
+              expect(selected, isNotNull);
+              await db.exchange(review.next, ledger: jsonEncode(selected));
+            }
+          }
+        } else {
+          expect(result, ExchangeResult.synced);
+          expect(exchange.merged, i == 0 || i == 4 && sender ? 1 : 0);
+        }
         await (await db.open()).close();
         final check = PersonalStorage(name: name, legacyPrefix: name);
         final recovered = Book.decode((await check.getString(ledgerKey))!);
+        expect(recovered.items, hasLength(i >= 5 ? 1 : 2));
         expect(
-          recovered.items.map((e) => e.id),
-          unorderedEquals(['ios', 'android']),
+          recovered.items.singleWhere((e) => e.id == 'android').cents,
+          -670,
         );
-        expect(
-          recovered.items.map((e) => e.cents),
-          unorderedEquals([-350, -670]),
+        if (i < 5) {
+          expect(
+            recovered.items.singleWhere((e) => e.id == 'ios').cents,
+            i < 2
+                ? -350
+                : sender && i < 4
+                ? -1999
+                : -1234,
+          );
+        }
+        final cursor = (await check.peers()).single.cursor;
+        expect(cursor, [2, 2, sender ? 3 : 2, 3, 4, 5, 5][i]);
+        stdout.writeln(
+          '${Platform.operatingSystem} round $i, cursor $cursor, $result',
         );
-        expect((await check.peers()).single.cursor, 2);
       }
       final peer = (await db.peers()).single;
       await db.exchange(peer, revoke: true);
