@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -10,7 +11,7 @@ import 'dictation.dart';
 import 'planner.dart';
 import 'office_calendar.dart';
 import 'office_calendar_page.dart';
-import 'personal_storage.dart' show meetingDraftKey;
+import 'personal_storage.dart' show meetingDraftKey, PersonalStorage;
 
 enum Period {
   daily('日报'),
@@ -137,8 +138,16 @@ class MeetingPage extends StatefulWidget {
 
 class _MeetingPageState extends State<MeetingPage> {
   bool draftReady = false;
+  bool get encrypted => widget.agenda.preferences is PersonalStorage;
+  late final AppLifecycleListener lifecycle;
+  Timer? debounce;
+  Future<void> writes = Future.value();
+  int revision = 0, saved = 0;
+  bool leaving = false, saveFailed = false;
+  bool get dirty => revision != saved;
   final text = TextEditingController();
   DateTime date = day(DateTime.now());
+  DateTime? reportDate;
   Period period = Period.weekly;
   bool report = false, busy = false;
   Minutes? result;
@@ -147,6 +156,7 @@ class _MeetingPageState extends State<MeetingPage> {
   @override
   void initState() {
     super.initState();
+    lifecycle = AppLifecycleListener(onInactive: flush);
     restore();
   }
 
@@ -181,36 +191,106 @@ class _MeetingPageState extends State<MeetingPage> {
 
   @override
   void dispose() {
+    lifecycle.dispose();
+    debounce?.cancel();
     text.dispose();
     super.dispose();
   }
 
-  Future<void> draft(bool clear) async {
-    setState(() => busy = true);
-    try {
-      if (clear) {
-        await widget.agenda.preferences.remove(meetingDraftKey);
-      } else {
-        await widget.agenda.preferences.setString(
-          meetingDraftKey,
-          jsonEncode({'date': isoDay(date), 'text': text.text}),
-        );
-      }
-      if (mounted) {
+  void edited() {
+    result = null;
+    selected.clear();
+    status = null;
+    revision++;
+    debounce?.cancel();
+    if (encrypted && text.text.isNotEmpty) {
+      debounce = Timer(const Duration(milliseconds: 700), flush);
+    }
+  }
+
+  Future<void> flush() async {
+    if (encrypted && dirty && !busy && !leaving && text.text.isNotEmpty) {
+      await draft(false, automatic: true);
+    }
+  }
+
+  Future<bool> prepare() async {
+    if (busy || leaving) return false;
+    if (encrypted && dirty && text.text.isNotEmpty) {
+      await draft(false);
+    }
+    return mounted && !leaving && ModalRoute.of(context)?.isCurrent == true;
+  }
+
+  Future<void> draft(bool clear, {bool automatic = false}) async {
+    debounce?.cancel();
+    final version = revision;
+    final store = widget.agenda.preferences;
+    final raw = jsonEncode({'date': isoDay(date), 'text': text.text});
+    if (!automatic) setState(() => busy = true);
+    // Queue clears behind pending writes so a slow save cannot revive a draft.
+    writes = writes.then((_) async {
+      try {
+        if (clear) {
+          await store.remove(meetingDraftKey);
+        } else if (saved != version) {
+          await store.setString(meetingDraftKey, raw);
+        }
+        saved = version;
+        if (!mounted) return;
         setState(() {
-          status = clear ? '草稿已清除' : '已保存本机草稿';
+          saveFailed = false;
           if (clear) {
             text.clear();
             result = null;
             selected.clear();
+            status = '草稿已清除';
+          } else if (!automatic) {
+            status = '已保存本机草稿';
           }
         });
+      } catch (_) {
+        if (mounted) setState(() => saveFailed = true);
       }
-    } catch (_) {
-      if (mounted) setState(() => status = '草稿保存失败');
-    } finally {
-      if (mounted) setState(() => busy = false);
+    });
+    await writes;
+    if (mounted && !automatic) setState(() => busy = false);
+  }
+
+  Future<void> leave() async {
+    if (busy || leaving) return;
+    setState(() => leaving = true);
+    if (encrypted && dirty && text.text.isNotEmpty) {
+      await draft(false, automatic: true);
+    } else {
+      await writes;
     }
+    if (!mounted) return;
+    if (dirty) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('放弃未保存的修改？'),
+          content: Text(saveFailed ? '保存失败，离开后本次修改会丢失。' : '离开后仅保留上次保存的草稿。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('继续编辑'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('放弃修改'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (discard != true) {
+        setState(() => leaving = false);
+        return;
+      }
+    }
+    Navigator.pop(context);
   }
 
   void parse() {
@@ -227,22 +307,18 @@ class _MeetingPageState extends State<MeetingPage> {
   }
 
   Future<void> dictate() async {
+    if (!await prepare() || !mounted) return;
     final addition = await showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (_) => Dictation(speech: DeviceSpeech()),
     );
     if (!mounted || addition == null) return;
-    final combined = [if (text.text.isNotEmpty) text.text, addition].join('\n');
-    setState(() {
-      text.text = combined;
-      result = null;
-      selected.clear();
-      status = null;
-    });
+    appendNote(addition, allowRepeat: true);
   }
 
   Future<void> calendar() async {
+    if (!await prepare() || !mounted) return;
     final note = await Navigator.push<String>(
       context,
       MaterialPageRoute(builder: (_) => OfficeCalendarPage(initial: date)),
@@ -251,8 +327,8 @@ class _MeetingPageState extends State<MeetingPage> {
     appendNote(note);
   }
 
-  void appendNote(String note) {
-    if (text.text.split('\n').contains(note)) return;
+  void appendNote(String note, {bool allowRepeat = false}) {
+    if (!allowRepeat && text.text.split('\n').contains(note)) return;
     final next = [if (text.text.isNotEmpty) text.text, note].join('\n');
     if (next.length > 50000) {
       setState(() => status = '会议草稿超过 50000 字');
@@ -260,13 +336,12 @@ class _MeetingPageState extends State<MeetingPage> {
     }
     setState(() {
       text.text = next;
-      result = null;
-      selected.clear();
-      status = null;
+      edited();
     });
   }
 
   Future<void> commit() async {
+    if (!await prepare()) return;
     final existing = widget.agenda.entries;
     final seen = existing.map((e) => (day(e.date), e.title)).toSet();
     final extra = result!.tasks
@@ -293,9 +368,18 @@ class _MeetingPageState extends State<MeetingPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    canPop: !dirty && !busy && !leaving,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) unawaited(leave());
+    },
+    child: AbsorbPointer(absorbing: leaving, child: page(context)),
+  );
+
+  Widget page(BuildContext context) {
     final m = result;
-    final summary = workReport(widget.agenda.entries, period, date);
+    final anchor = report ? reportDate ?? date : date;
+    final summary = workReport(widget.agenda.entries, period, anchor);
     final copy = report
         ? summary
         : [
@@ -364,15 +448,19 @@ class _MeetingPageState extends State<MeetingPage> {
                   children: [
                     TextButton.icon(
                       icon: const Icon(LucideIcons.calendarDays),
-                      label: Text(isoDay(date)),
+                      label: Text(isoDay(anchor)),
                       onPressed: busy
                           ? null
                           : () async {
-                              final d = await chooseDay(context, date);
+                              final d = await chooseDay(context, anchor);
                               if (d != null && mounted) {
                                 setState(() {
-                                  date = d;
-                                  result = null;
+                                  if (report) {
+                                    reportDate = d;
+                                  } else if (date != d) {
+                                    date = d;
+                                    if (text.text.isNotEmpty) edited();
+                                  }
                                 });
                               }
                             },
@@ -389,7 +477,11 @@ class _MeetingPageState extends State<MeetingPage> {
                         tooltip: report ? '分享工作报告' : '分享会议纪要',
                         onPressed: busy
                             ? null
-                            : () => shareOffice(context, copy),
+                            : () async {
+                                if (await prepare() && context.mounted) {
+                                  await shareOffice(context, copy);
+                                }
+                              },
                       ),
                   ],
                 ),
@@ -401,6 +493,13 @@ class _MeetingPageState extends State<MeetingPage> {
                     label: const Text('重新读取草稿'),
                   ),
                 if (status != null) Text(status!),
+                if (saveFailed)
+                  Text(
+                    '草稿保存失败，请重试',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                 if (report) ...[
                   Wrap(
                     spacing: 6,
@@ -420,17 +519,23 @@ class _MeetingPageState extends State<MeetingPage> {
                     controller: text,
                     minLines: 4,
                     maxLines: 10,
-                    enabled: !busy && draftReady,
+                    enabled: !busy && !leaving && draftReady,
                     maxLength: 50000,
                     decoration: const InputDecoration(
                       labelText: '会议笔记或转写文字',
                       hintText: '决定：周五上线\n待办：小李明天提交测试报告',
                     ),
-                    onChanged: (_) => setState(() {
-                      result = null;
-                      status = null;
-                    }),
+                    onChanged: (_) => setState(edited),
                   ),
+                  if (draftReady && !saveFailed && text.text.isNotEmpty)
+                    Text(
+                      dirty
+                          ? '修改尚未保存'
+                          : encrypted
+                          ? '已加密保存到本机'
+                          : '已保存到本机',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   Row(
                     children: [
                       IconButton(

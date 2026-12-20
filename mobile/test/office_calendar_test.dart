@@ -4,9 +4,10 @@ import 'package:ai_assistant/office_calendar.dart';
 import 'package:ai_assistant/office_calendar_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+import 'draft_store.dart';
 
 void main() {
   final date = DateTime(2026, 12, 18);
@@ -111,22 +112,29 @@ void main() {
   });
   testWidgets('refusing permission preserves the meeting draft', (t) async {
     allowed = false;
-    await t.pumpWidget(
+    final state = DraftState();
+    Future<void> open() => t.pumpWidget(
       MaterialApp(
         home: MeetingPage(
-          agenda: Agenda(SharedPreferencesAsync()),
+          agenda: Agenda(TestDraft(state)),
           save: (_) async => true,
         ),
       ),
     );
+    await open();
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '本机草稿');
     await tap(t, find.byTooltip('会议日历'));
+    expect(state.value, contains('本机草稿'));
     await tap(t, find.text('授权读取系统日历'));
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('本机草稿'), findsOneWidget);
     expect(calls, ['access', 'access']);
+    await t.pumpWidget(const SizedBox());
+    await open();
+    await t.pumpAndSettle();
+    expect(find.text('本机草稿'), findsOneWidget);
   });
   testWidgets(
     'share preview can cancel or hand the exact text to a selected office app',

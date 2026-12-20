@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:ai_assistant/agenda.dart';
 import 'package:ai_assistant/dictation.dart';
 import 'package:ai_assistant/meeting.dart';
@@ -6,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+import 'draft_store.dart';
 
 class RetryDraft extends SharedPreferencesAsync {
   final responses = <String?>[
@@ -53,6 +58,80 @@ class FakeSpeech implements MeetingSpeech {
 }
 
 void main() {
+  Future<void> openDraft(WidgetTester t, TestDraft store) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () => Navigator.push<void>(
+                ctx,
+                MaterialPageRoute(
+                  builder: (_) => MeetingPage(
+                    agenda: Agenda(store),
+                    save: (_) async => true,
+                  ),
+                ),
+              ),
+              child: const Text('会议'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('会议'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('inactive flushes latest edit and clear waits for slow save', (
+    t,
+  ) async {
+    final store = DraftState();
+    await openDraft(t, TestDraft(store));
+    await t.enterText(find.byType(TextField), '初稿');
+    await t.enterText(find.byType(TextField), '终稿');
+    expect(store.attempts, 0);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await t.pumpAndSettle();
+    expect(jsonDecode(store.value!)['text'], '终稿');
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    store.wait = Completer<void>();
+    await t.enterText(find.byType(TextField), '待清除');
+    await t.pump(const Duration(seconds: 1));
+    expect(store.attempts, 2);
+    await t.tap(find.byTooltip('清除草稿'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('确认清除'));
+    await t.pump();
+    store.wait!.complete();
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 1));
+    expect(store.value, isNull);
+    expect(find.text('草稿已清除'), findsOneWidget);
+  });
+  testWidgets(
+    'failed save keeps editing available and exit retries latest revision',
+    (t) async {
+      final store = DraftState()..fail = true;
+      await openDraft(t, TestDraft(store));
+      await t.enterText(find.byType(TextField), '修改');
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(find.text('草稿保存失败，请重试'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await t.tap(find.text('继续编辑'));
+      await t.pumpAndSettle();
+      expect(find.text('修改'), findsOneWidget);
+      store.fail = false;
+      await t.enterText(find.byType(TextField), '修改后');
+      await t.pump();
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('会议'), findsOneWidget);
+      expect(jsonDecode(store.value!)['text'], '修改后');
+    },
+  );
   testWidgets(
     'draft retry preserves old notes and appends the calendar entry once',
     (t) async {

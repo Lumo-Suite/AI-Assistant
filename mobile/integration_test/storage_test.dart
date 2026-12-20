@@ -9,9 +9,20 @@ import 'package:ai_assistant/agenda.dart';
 import 'package:ai_assistant/family_share.dart';
 import 'package:ai_assistant/ledger_data.dart';
 import 'package:ai_assistant/ledger_delta.dart';
+import 'package:ai_assistant/meeting.dart';
 import 'package:ai_assistant/personal_storage.dart';
 import 'package:ai_assistant/vault.dart';
 import 'package:ai_assistant/workflows.dart';
+import 'package:flutter/material.dart'
+    show
+        MaterialApp,
+        Scaffold,
+        TextButton,
+        Text,
+        Builder,
+        Navigator,
+        MaterialPageRoute,
+        TextField;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,6 +57,52 @@ void main() {
     await PersonalStorage.secure.delete(key: '$name.key.1');
     await PersonalStorage.secure.delete(key: '$name.key.2');
   });
+  testWidgets(
+    'meeting editor saves on exit and restores after database reopen',
+    (t) async {
+      final db = storage();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => TextButton(
+                onPressed: () => Navigator.push<void>(
+                  ctx,
+                  MaterialPageRoute(
+                    builder: (_) => MeetingPage(
+                      agenda: Agenda(storage()),
+                      save: (_) async => true,
+                    ),
+                  ),
+                ),
+                child: const Text('会议'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('会议'));
+      await t.pumpAndSettle();
+      const note = '待办：明天准备合同';
+      await t.enterText(find.byType(TextField), note);
+      await t.pump();
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('会议'), findsOneWidget);
+      await (await db.open()).close();
+      expect(jsonDecode((await db.getString(meetingDraftKey))!)['text'], note);
+      expect(await prefs.getString('$name$meetingDraftKey'), isNull);
+      await t.tap(find.text('会议'));
+      await t.pumpAndSettle();
+      expect(find.text(note), findsOneWidget);
+      await t.tap(find.byTooltip('清除草稿'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('确认清除'));
+      await t.pumpAndSettle();
+      expect(await storage().versions(meetingDraftKey), isEmpty);
+      expect(await storage().getString(meetingDraftKey), isNull);
+    },
+  );
   for (final sample in releasedFormats) {
     testWidgets('Beta ${sample.versions} rollback, migrate and reopen', (
       t,
