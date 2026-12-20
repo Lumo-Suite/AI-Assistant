@@ -25,6 +25,7 @@ import { taskTools, toolCatalog } from "./tools.mjs";
 import { promisify } from "node:util";
 import { saveAccount, providers, inboxAction } from "./inbox.mjs";
 import { openMailAdmin } from "./mail-admin.mjs";
+import { endpoint, saveModel, testModel } from "./model-settings.mjs";
 import { hotelPage, saveVacation } from "./vacation.mjs";
 import { cityOptions, saveTrip, ticketPage, buildBrief } from "./organizer.mjs";
 import { addresses, startRemote } from "./remote.mjs";
@@ -394,20 +395,6 @@ function start() {
     });
     nativeTheme.themeSource = prefs.theme;
   }
-  function endpoint(value) {
-    const url = new URL(value);
-    if (
-      url.protocol !== "https:" &&
-      !(
-        url.protocol === "http:" &&
-        ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
-      )
-    )
-      throw Error("请输入 HTTPS 或本机地址");
-    if (url.username || url.password || url.search || url.hash)
-      throw Error("请使用不含凭据和参数的地址");
-    return url.href.replace(/\/+$/, "");
-  }
   async function handle(action, data) {
     const item = data?.id && db.get(data.id);
     switch (action) {
@@ -419,11 +406,16 @@ function start() {
         openingAdmin = true;
         try {
           mailAdmin?.close();
-          mailAdmin = await openMailAdmin({ db, storage: safeStorage, emit });
+          mailAdmin = await openMailAdmin({
+            db,
+            storage: safeStorage,
+            emit,
+            savePreferences,
+          });
           await shell.openExternal(mailAdmin.url);
         } catch {
           mailAdmin?.close();
-          throw Error("无法打开本机邮箱管理页");
+          throw Error("无法打开本机管理页");
         } finally {
           openingAdmin = false;
         }
@@ -738,42 +730,10 @@ function start() {
             resolve(output.trim().split("\n").filter(Boolean)),
           ),
         );
-      case "model":
-      case "test": {
-        const url = endpoint(data.url);
-        const name = data.model.trim();
-        if (!name) throw Error("请输入模型名称");
-        if (action === "test") {
-          const key = data.key || (item?.url === url ? unlock(item) : "");
-          const result = await fetch(url + "/chat/completions", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...(key ? { Authorization: "Bearer " + key } : {}),
-            },
-            body: JSON.stringify({
-              model: name,
-              messages: [{ role: "user", content: "Reply OK" }],
-              stream: false,
-            }),
-            signal: AbortSignal.timeout(30000),
-          });
-          if (!result.ok || !(await result.json()).choices?.length)
-            throw Error("连接测试失败 HTTP " + result.status);
-          return "连接成功";
-        }
-        const secret = data.key
-          ? safeStorage.encryptString(data.key).toString("base64")
-          : item?.url === url
-            ? item.secret
-            : "";
-        const profile = db.put("model", {
-          id: item?.id || randomUUID(),
-          model: name,
-          url,
-          secret,
-          vision: data.vision,
-        });
+      case "test":
+        return testModel(safeStorage, data, item);
+      case "model": {
+        const profile = saveModel(db, safeStorage, data, item);
         savePreferences({ modelId: profile.id });
         break;
       }

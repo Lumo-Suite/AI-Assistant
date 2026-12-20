@@ -2,12 +2,25 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { providers, normalizeAccount, saveAccount } from "./inbox.mjs";
+import { saveModel, testModel } from "./model-settings.mjs";
 
 const lifetime = 15 * 60 * 1000;
 const token = () => randomBytes(32).toString("base64url");
 const supported = Object.keys(providers).filter((name) => providers[name]);
 
-export async function openMailAdmin({ db, storage, emit, verify }) {
+export async function openMailAdmin({
+  db,
+  storage,
+  emit,
+  verify,
+  savePreferences,
+}) {
+  const stop = new AbortController();
+  const current = () => {
+    const models = db.list("model");
+    const selected = db.get("prefs")?.modelId;
+    return models.find((m) => m.id === selected)?.id ?? models[0]?.id ?? null;
+  };
   const page = await readFile(
     new URL("../dist/webmail.html", import.meta.url),
     "utf8",
@@ -29,15 +42,24 @@ export async function openMailAdmin({ db, storage, emit, verify }) {
   const active = () => !closed && Date.now() < expires;
   const state = () => ({
     expires,
-    providers: supported,
-    accounts: db
-      .list("account")
-      .map(({ id, provider, address, revision }) => ({
+    activeModel: current(),
+    models: db
+      .list("model")
+      .map(({ id, revision, model, url, vision, secret }) => ({
         id,
-        provider,
-        address,
         revision: revision ?? id,
+        model,
+        url,
+        vision: !!vision,
+        hasKey: !!secret,
       })),
+    providers: supported,
+    accounts: db.list("account").map(({ id, provider, address, revision }) => ({
+      id,
+      provider,
+      address,
+      revision: revision ?? id,
+    })),
   });
   const server = createServer({ requestTimeout: 15000 }, async (req, res) => {
     const reply = (status, data, type = "application/json") => {
@@ -86,6 +108,49 @@ export async function openMailAdmin({ db, storage, emit, verify }) {
         return reply(200, {});
       }
       if (data.op === "list") return reply(200, state());
+      if (
+        ["modelSave", "modelTest", "modelSelect", "modelRemove"].includes(
+          data.op,
+        )
+      ) {
+        const item = db.list("model").find((m) => m.id === data.id);
+        const selected = current();
+        if (
+          (data.id !== undefined &&
+            (!item || (item.revision ?? item.id) !== data.revision)) ||
+          selected !== data.activeModel
+        )
+          return reply(409, { error: "模型已变化，请刷新后重试" });
+        if (data.op === "modelSelect" || data.op === "modelRemove") {
+          if (!item) return reply(400, { error: "请选择模型" });
+          if (data.op === "modelSelect") savePreferences({ modelId: item.id });
+          else {
+            if (item.id === selected && db.list("model").length > 1)
+              return reply(409, { error: "请先将其他模型设为默认" });
+            db.remove(item.id);
+            if (item.id === selected) savePreferences({ modelId: null });
+          }
+        } else {
+          try {
+            if (data.op === "modelTest") {
+              await testModel(storage, data, item, stop.signal);
+              return reply(200, { ok: true });
+            }
+            const profile = saveModel(db, storage, data, item);
+            if (!selected || db.get("prefs")?.modelId !== selected)
+              savePreferences({ modelId: selected ?? profile.id });
+          } catch {
+            return reply(400, {
+              error:
+                data.op === "modelTest"
+                  ? "连接未成功，请检查地址、模型名称和密钥"
+                  : "保存失败，请检查服务地址、模型名称和系统钥匙串",
+            });
+          }
+        }
+        emit();
+        return reply(200, state());
+      }
       const stale = () =>
         reply(409, { error: "邮箱状态已变化，请刷新列表后重试" });
       if (data.op === "update" || data.op === "remove") {
@@ -133,6 +198,7 @@ export async function openMailAdmin({ db, storage, emit, verify }) {
   function close() {
     if (closed) return;
     closed = true;
+    stop.abort();
     clearTimeout(timer);
     server.close();
     server.closeAllConnections();

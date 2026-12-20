@@ -160,6 +160,35 @@ button.primary:hover {
 }
 .buttons {
   margin-top: 22px;
+  flex-wrap: wrap;
+}
+nav {
+  display: flex;
+  gap: 8px;
+  margin-top: 22px;
+  border-bottom: 1px solid #dfe4df;
+}
+nav button {
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+}
+nav button[aria-pressed="true"] {
+  color: #08674e;
+  border-color: transparent transparent #08674e;
+}
+.default {
+  color: #08674e;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.check input {
+  width: 16px;
+  height: 16px;
+  accent-color: #08674e;
 }
 p {
   margin-top: 12px;

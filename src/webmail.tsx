@@ -11,6 +11,12 @@ import {
   LogOut,
   LockKeyhole,
   Inbox,
+  Cpu,
+  Pencil,
+  Star,
+  Plug,
+  Save,
+  X,
 } from "lucide-react";
 import "./webmail.css";
 
@@ -20,7 +26,26 @@ type Account = {
   provider: string;
   revision: string;
 };
-type State = { accounts: Account[]; providers: string[]; expires: number };
+type Model = {
+  id: string;
+  revision: string;
+  url: string;
+  model: string;
+  vision: boolean;
+  hasKey: boolean;
+};
+type State = {
+  accounts: Account[];
+  providers: string[];
+  expires: number;
+  models: Model[];
+  activeModel: string | null;
+};
+const modelStatus: Record<string, string> = {
+  modelSave: "模型配置已保存",
+  modelSelect: "已切换默认模型",
+  modelRemove: "模型配置已删除",
+};
 let ticket = location.hash.slice(1);
 history.replaceState(null, "", "/");
 let session = "";
@@ -30,6 +55,8 @@ function Page() {
   const [closed, close] = useState(false);
   const [busy, wait] = useState(false);
   const [editing, edit] = useState<Account>();
+  const [models, switchView] = useState(false);
+  const [profile, select] = useState<Model>();
   const [message, show] = useState("");
   const [error, warn] = useState("");
   function finish() {
@@ -37,6 +64,7 @@ function Page() {
     ticket = session = "";
     set(undefined);
     edit(undefined);
+    select(undefined);
     close(true);
   }
   async function send(op: string, fields: object = {}) {
@@ -64,9 +92,11 @@ function Page() {
       if (ended) return;
       if (!response.ok) return warn(result.error);
       if (op === "open") session = result.session;
-      const { accounts, providers, expires } = result;
-      set({ accounts, providers, expires });
+      if (op === "modelTest") return show("连接成功");
+      const { accounts, providers, expires, models, activeModel } = result;
+      set({ accounts, providers, expires, models, activeModel });
       edit(undefined);
+      select(undefined);
       show(
         op === "add"
           ? "邮箱已连接"
@@ -74,7 +104,7 @@ function Page() {
             ? "授权已更新"
             : op === "remove"
               ? "本机连接已移除"
-              : "",
+              : (modelStatus[op] ?? ""),
       );
     } catch {
       finish();
@@ -145,12 +175,12 @@ function Page() {
         {!state ? (
           <section role="status">
             <h1>{closed ? "管理已结束" : "正在连接桌面端"}</h1>
-            {closed && <p>请从桌面端「设置」重新打开邮箱管理。</p>}
+            {closed && <p>请从桌面端「设置」重新打开本机管理。</p>}
           </section>
         ) : (
           <>
             <div className="bar">
-              <h1>邮箱管理</h1>
+              <h1>本机管理</h1>
               <small>
                 <Monitor />
                 仅本机 ·{" "}
@@ -161,138 +191,410 @@ function Page() {
                 到期
               </small>
             </div>
-            <div className="layout">
-              <section>
-                <div className="bar heading">
-                  <h2>已连接邮箱 · {state.accounts.length}</h2>
-                  <button
-                    title="刷新列表"
-                    disabled={busy}
-                    onClick={() => send("list")}
-                  >
-                    <RefreshCw />
-                  </button>
-                </div>
-                {!state.accounts.length && (
-                  <div className="empty">
-                    <Inbox />
-                    暂无已连接的 IMAP 邮箱
+            <nav aria-label="管理项目">
+              {[false, true].map((value) => (
+                <button
+                  key={String(value)}
+                  aria-pressed={models === value}
+                  disabled={busy}
+                  onClick={() => {
+                    if (value === models) return;
+                    switchView(value);
+                    edit(undefined);
+                    select(undefined);
+                    warn("");
+                    show("");
+                  }}
+                >
+                  {value ? <Cpu /> : <Mail />}
+                  {value ? "模型服务" : "邮箱管理"}
+                </button>
+              ))}
+            </nav>
+            {models ? (
+              <div className="layout">
+                <section>
+                  <div className="bar heading">
+                    <h2>模型列表 · {state.models.length}</h2>
+                    <button
+                      disabled={busy}
+                      title="刷新列表"
+                      onClick={() => send("list")}
+                    >
+                      <RefreshCw />
+                    </button>
                   </div>
-                )}
-                {state.accounts.map((a) => (
-                  <div key={a.id} className="row">
-                    <Mail />
-                    <div className="identity">
-                      <b>{a.address}</b>
-                      <small>{a.provider}</small>
+                  {!state.models.length && (
+                    <div className="empty">
+                      <Cpu />
+                      暂无模型
                     </div>
-                    {state.providers.includes(a.provider) && (
+                  )}
+                  {state.models.map((m) => (
+                    <div key={m.id} className="row">
+                      <Cpu />
+                      <div className="identity">
+                        <b>{m.model}</b>
+                        <small>{m.url}</small>
+                        <small>
+                          {m.vision ? "文字与图片" : "文字"} ·{" "}
+                          {m.hasKey ? "已保存密钥" : "无密钥"}
+                        </small>
+                      </div>
+                      {state.activeModel === m.id ? (
+                        <small className="default">
+                          <Star />
+                          默认
+                        </small>
+                      ) : (
+                        <button
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              confirm(
+                                "将 " +
+                                  m.model +
+                                  " 设为默认模型？后续请求将发送到 " +
+                                  m.url,
+                              )
+                            )
+                              void send("modelSelect", {
+                                id: m.id,
+                                revision: m.revision,
+                                activeModel: state.activeModel,
+                              });
+                          }}
+                        >
+                          <Star />
+                          设为默认
+                        </button>
+                      )}
                       <button
-                        title="更新授权"
+                        title="编辑模型"
                         disabled={busy}
                         onClick={() => {
-                          edit(a);
-                          warn("");
+                          select(m);
                           show("");
-                        }}
-                      >
-                        <KeyRound />
-                        更新授权
-                      </button>
-                    )}
-                    <button
-                      title="移除连接"
-                      disabled={busy}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            "移除本机连接 " +
-                              a.address +
-                              "？邮箱原件和服务商授权保持不变。",
-                          )
-                        )
-                          void send("remove", {
-                            id: a.id,
-                            revision: a.revision,
-                          });
-                      }}
-                    >
-                      <Trash2 />
-                    </button>
-                  </div>
-                ))}
-                {message && <p role="status">{message}</p>}
-              </section>
-              <form
-                key={editing?.revision ?? state.accounts.length}
-                onSubmit={submit}
-                autoComplete="off"
-              >
-                <h2>{editing ? "更新授权" : "添加邮箱"}</h2>
-                <fieldset disabled={busy}>
-                  <label>
-                    邮件服务
-                    <select
-                      name="provider"
-                      defaultValue={editing?.provider}
-                      disabled={!!editing}
-                    >
-                      {state.providers.map((name) => (
-                        <option key={name}>{name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    邮箱地址
-                    <input
-                      type="email"
-                      name="address"
-                      placeholder="name@example.com"
-                      defaultValue={editing?.address}
-                      readOnly={!!editing}
-                      maxLength={254}
-                      required
-                    />
-                  </label>
-                  <label>
-                    应用专用密码或邮箱授权码
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      name="password"
-                      required
-                      maxLength={1024}
-                    />
-                  </label>
-                  <small>
-                    <LockKeyhole />
-                    IMAP · TLS 993 · 系统钥匙串加密
-                  </small>
-                  {error && <p role="alert">{error}</p>}
-                  <div className="buttons">
-                    {editing && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          edit(undefined);
                           warn("");
                         }}
                       >
-                        取消
+                        <Pencil />
                       </button>
-                    )}
-                    <button className="primary">
-                      {editing ? <Check /> : <Plus />}
-                      {busy ? "处理中" : editing ? "验证并更新" : "验证并添加"}
+                      <button
+                        title="删除模型"
+                        disabled={busy}
+                        onClick={() => {
+                          if (
+                            confirm("删除 " + m.model + " 和本机保存的密钥？")
+                          )
+                            void send("modelRemove", {
+                              id: m.id,
+                              revision: m.revision,
+                              activeModel: state.activeModel,
+                            });
+                        }}
+                      >
+                        <Trash2 />
+                      </button>
+                    </div>
+                  ))}
+                </section>
+                <ModelForm
+                  key={profile?.revision ?? state.models.length}
+                  profile={profile}
+                  busy={busy}
+                  active={state.activeModel}
+                  reset={() => {
+                    warn("");
+                    show("");
+                  }}
+                  cancel={() => {
+                    select(undefined);
+                    warn("");
+                    show("");
+                  }}
+                  send={send}
+                  message={message}
+                  error={error}
+                />
+              </div>
+            ) : (
+              <div className="layout">
+                <section>
+                  <div className="bar heading">
+                    <h2>已连接邮箱 · {state.accounts.length}</h2>
+                    <button
+                      title="刷新列表"
+                      disabled={busy}
+                      onClick={() => send("list")}
+                    >
+                      <RefreshCw />
                     </button>
                   </div>
-                </fieldset>
-              </form>
-            </div>
+                  {!state.accounts.length && (
+                    <div className="empty">
+                      <Inbox />
+                      暂无已连接的 IMAP 邮箱
+                    </div>
+                  )}
+                  {state.accounts.map((a) => (
+                    <div key={a.id} className="row">
+                      <Mail />
+                      <div className="identity">
+                        <b>{a.address}</b>
+                        <small>{a.provider}</small>
+                      </div>
+                      {state.providers.includes(a.provider) && (
+                        <button
+                          title="更新授权"
+                          disabled={busy}
+                          onClick={() => {
+                            edit(a);
+                            warn("");
+                            show("");
+                          }}
+                        >
+                          <KeyRound />
+                          更新授权
+                        </button>
+                      )}
+                      <button
+                        title="移除连接"
+                        disabled={busy}
+                        onClick={() => {
+                          if (
+                            confirm(
+                              "移除本机连接 " +
+                                a.address +
+                                "？邮箱原件和服务商授权保持不变。",
+                            )
+                          )
+                            void send("remove", {
+                              id: a.id,
+                              revision: a.revision,
+                            });
+                        }}
+                      >
+                        <Trash2 />
+                      </button>
+                    </div>
+                  ))}
+                  {message && <p role="status">{message}</p>}
+                </section>
+                <form
+                  key={editing?.revision ?? state.accounts.length}
+                  onSubmit={submit}
+                  autoComplete="off"
+                >
+                  <h2>{editing ? "更新授权" : "添加邮箱"}</h2>
+                  <fieldset disabled={busy}>
+                    <label>
+                      邮件服务
+                      <select
+                        name="provider"
+                        defaultValue={editing?.provider}
+                        disabled={!!editing}
+                      >
+                        {state.providers.map((name) => (
+                          <option key={name}>{name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      邮箱地址
+                      <input
+                        type="email"
+                        name="address"
+                        placeholder="name@example.com"
+                        defaultValue={editing?.address}
+                        readOnly={!!editing}
+                        maxLength={254}
+                        required
+                      />
+                    </label>
+                    <label>
+                      应用专用密码或邮箱授权码
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        name="password"
+                        required
+                        maxLength={1024}
+                      />
+                    </label>
+                    <small>
+                      <LockKeyhole />
+                      IMAP · TLS 993 · 系统钥匙串加密
+                    </small>
+                    {error && <p role="alert">{error}</p>}
+                    <div className="buttons">
+                      {editing && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            edit(undefined);
+                            warn("");
+                          }}
+                        >
+                          取消
+                        </button>
+                      )}
+                      <button className="primary">
+                        {editing ? <Check /> : <Plus />}
+                        {busy
+                          ? "处理中"
+                          : editing
+                            ? "验证并更新"
+                            : "验证并添加"}
+                      </button>
+                    </div>
+                  </fieldset>
+                </form>
+              </div>
+            )}
           </>
         )}
       </main>
     </>
+  );
+}
+function ModelForm({
+  profile,
+  busy,
+  active,
+  reset,
+  cancel,
+  send,
+  message,
+  error,
+}: {
+  profile?: Model;
+  busy: boolean;
+  active: string | null;
+  reset: () => void;
+  cancel: () => void;
+  send: (op: string, fields: object) => Promise<void>;
+  message: string;
+  error: string;
+}) {
+  const [address, setAddress] = useState(profile?.url ?? "");
+  const [clearKey, clear] = useState(false);
+  const changed = profile && address.trim().replace(/\/+$/, "") !== profile.url;
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    const test =
+      (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
+      "test";
+    if (
+      test &&
+      !confirm(
+        "向 " + address + " 发送一条 Reply OK 测试请求？服务商可能计费。",
+      )
+    )
+      return;
+    if (
+      !test &&
+      (active === null || profile?.id === active) &&
+      !confirm(
+        "默认模型将使用 " +
+          data.model +
+          "，后续请求将发送到 " +
+          address +
+          "。确认保存？",
+      )
+    )
+      return;
+    const fields = {
+      ...data,
+      id: profile?.id,
+      revision: profile?.revision,
+      activeModel: active,
+      clearKey: clearKey || !!changed,
+      vision: data.vision === "on",
+    };
+    void send(test ? "modelTest" : "modelSave", fields);
+  }
+  return (
+    <form onSubmit={submit} autoComplete="off" onChange={reset}>
+      <h2>{profile ? "编辑模型" : "添加模型"}</h2>
+      <fieldset disabled={busy}>
+        <label>
+          服务地址
+          <input
+            name="url"
+            type="url"
+            required
+            maxLength={1024}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder="https://api.example.com/v1"
+          />
+        </label>
+        <label>
+          模型名称
+          <input
+            name="model"
+            defaultValue={profile?.model}
+            required
+            maxLength={200}
+          />
+        </label>
+        <label>
+          API Key
+          <input
+            key={address + String(clearKey)}
+            name="key"
+            type="password"
+            autoComplete="new-password"
+            maxLength={2048}
+            disabled={clearKey}
+            placeholder={
+              profile?.hasKey && !changed ? "留空保留现有密钥" : "可选"
+            }
+          />
+        </label>
+        {profile?.hasKey &&
+          (changed ? (
+            <small>地址已变更，原密钥不会沿用</small>
+          ) : (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={clearKey}
+                onChange={(e) => clear(e.target.checked)}
+              />
+              清除已保存的密钥
+            </label>
+          ))}
+        <label className="check">
+          <input
+            name="vision"
+            type="checkbox"
+            defaultChecked={profile?.vision}
+          />
+          支持图片输入
+        </label>
+        {message && <p role="status">{message}</p>}
+        {error && <p role="alert">{error}</p>}
+        <div className="buttons">
+          {profile && (
+            <button type="button" title="取消编辑" onClick={cancel}>
+              <X />
+            </button>
+          )}
+          <button type="submit" value="test">
+            <Plug />
+            测试连接
+          </button>
+          <button className="primary" type="submit" value="save">
+            <Save />
+            保存
+          </button>
+        </div>
+      </fieldset>
+    </form>
   );
 }
 createRoot(document.getElementById("root")!).render(<Page />);

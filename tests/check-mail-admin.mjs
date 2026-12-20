@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -8,6 +9,21 @@ import { openMailAdmin } from "../desktop/mail-admin.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "assistant-mail-"));
 const db = openStore(dir);
+const tests = [];
+const service = createServer(async (req, res) => {
+  let raw = "";
+  for await (const part of req) raw += part;
+  const body = JSON.parse(raw);
+  tests.push({ path: req.url, auth: !!req.headers.authorization, body });
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(
+    JSON.stringify({
+      choices: body.model === "invalid" ? [] : [{ message: { content: "OK" } }],
+    }),
+  );
+});
+await new Promise((r) => service.listen(0, "127.0.0.1", r));
+const url = "http://127.0.0.1:" + service.address().port + "/v1";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 let changes = 0,
   release,
@@ -17,7 +33,9 @@ const waiting = new Promise((resolve) => {
 });
 const admin = await openMailAdmin({
   db,
+  savePreferences: (data) => db.put("prefs", { id: "prefs", ...data }),
   storage: {
+    decryptString: (value) => value.toString().slice("fixture-".length),
     isEncryptionAvailable: () => true,
     encryptString: (value) => Buffer.from("fixture-" + value),
   },
@@ -89,6 +107,79 @@ try {
   await page.getByText("本机连接已移除").waitFor();
   assert.equal(db.list("account").length, 0);
   assert.equal(changes, 3);
+  await button("模型服务").click();
+  const name = page.getByLabel("模型名称");
+  const endpoint = page.getByLabel("服务地址");
+  const key = page.getByLabel("API Key");
+  const approve = () => page.once("dialog", (d) => d.accept());
+  await endpoint.fill(url);
+  await name.fill("local");
+  await key.fill("sample");
+  await page.getByLabel("支持图片输入").check();
+  approve();
+  await button("测试连接").click();
+  await page.getByText("连接成功").waitFor();
+  assert.equal(db.list("model").length, 0);
+  assert.deepEqual(tests[0].body.messages, [
+    { role: "user", content: "Reply OK" },
+  ]);
+  approve();
+  await button("保存").click();
+  await page.getByText("模型配置已保存").waitFor();
+  const first = db.list("model")[0];
+  assert.equal(first.vision, true);
+  assert.equal(db.get("prefs").modelId, first.id);
+  await endpoint.fill(url);
+  await name.fill("other");
+  await button("保存").click();
+  await page.getByText("other", { exact: true }).waitFor();
+  assert.equal(db.get("prefs").modelId, first.id);
+  const row = page.locator(".row").filter({ hasText: "local" });
+  await row.getByTitle("编辑模型").click();
+  assert.equal(await key.inputValue(), "");
+  approve();
+  await button("测试连接").click();
+  await page.getByText("连接成功").waitFor();
+  assert.equal(tests.at(-1).auth, true);
+  await key.fill("not-submitted");
+  await endpoint.fill(url + "/second");
+  assert.equal(await key.inputValue(), "");
+  approve();
+  await button("测试连接").click();
+  await page.getByText("连接成功").waitFor();
+  assert.equal(tests.at(-1).auth, false);
+  await name.fill("invalid");
+  approve();
+  await button("测试连接").click();
+  await page.getByText(/连接未成功/).waitFor();
+  assert.deepEqual(db.get(first.id), first);
+  await page.getByTitle("取消编辑").click();
+  approve();
+  await button("设为默认").click();
+  await page.getByText("已切换默认模型").waitFor();
+  assert.notEqual(db.get("prefs").modelId, first.id);
+  await row.getByTitle("编辑模型").click();
+  for (const width of [1200, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      width,
+    );
+    if (process.env.MAIL_QA_IMAGES)
+      await page.screenshot({
+        path: join(process.env.MAIL_QA_IMAGES, "model" + width + ".png"),
+        fullPage: true,
+      });
+  }
+  await page.getByText("清除已保存的密钥").click();
+  await button("保存").click();
+  await page.getByText("模型配置已保存").waitFor();
+  assert.equal(db.get(first.id).secret, "");
+  approve();
+  await row.getByTitle("删除模型").click();
+  await page.getByText("模型配置已删除").waitFor();
+  assert.equal(db.list("model").length, 1);
+  await button("邮箱管理").click();
   await add("delayed");
   await waiting;
   await button("结束管理").click();
@@ -112,8 +203,9 @@ try {
   await browser.close();
   assert.equal(db.list("account").length, 0);
   assert.deepEqual(errors, []);
-  console.log("Webmail browser workflow passed");
+  console.log("Browser mail and model workflows passed");
 } finally {
+  service.close();
   release?.();
   admin.close();
   await browser.close();
