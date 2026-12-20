@@ -1,6 +1,7 @@
 package com.lumosuite.ai_assistant
 
 import android.Manifest
+import android.accounts.Account
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -35,18 +36,20 @@ class OfficeCalendar(private val activity: MainActivity) : MethodChannel.MethodC
         val callback = login ?: return
         login = null
         if (grant == null || grant.accessToken.isNullOrBlank() || !grant.grantedScopes.containsAll(scopes)) {
-            callback.error("authorization", "未获得 Google 只读权限", null)
+            callback.error("authorization", "未获得 Google 授权", null)
         } else {
             callback.success(grant.accessToken)
         }
     }
 
-    private fun authorizeGoogle(result: MethodChannel.Result, requested: List<String>) {
+    private fun authorizeGoogle(result: MethodChannel.Result, requested: List<String>, address: String? = null) {
         if (login != null) return result.error("busy", "正在申请授权", null)
         scopes = requested
         login = result
         try {
-            val request = AuthorizationRequest.builder().setRequestedScopes(scopes.map { Scope(it) }).build()
+            val builder = AuthorizationRequest.builder().setRequestedScopes(scopes.map { Scope(it) })
+            if (address != null) builder.setAccount(Account(address, "com.google"))
+            val request = builder.build()
             Identity.getAuthorizationClient(activity).authorize(request)
                 .addOnSuccessListener { grant ->
                     val intent = grant.pendingIntent
@@ -75,6 +78,7 @@ class OfficeCalendar(private val activity: MainActivity) : MethodChannel.MethodC
         when (call.method) {
             "googleCalendar" -> authorizeGoogle(result, calendarScopes)
             "gmailRead" -> authorizeGoogle(result, listOf("https://www.googleapis.com/auth/gmail.readonly"))
+            "gmailSync" -> authorizeGoogle(result, listOf("https://mail.google.com/"), call.arguments as String)
             "access" -> {
                 if (allowed || call.arguments != true) return result.success(allowed)
                 if (pending != null) return result.error("busy", "正在申请授权", null)

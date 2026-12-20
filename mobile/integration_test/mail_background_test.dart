@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:ai_assistant/ledger.dart';
+import 'package:ai_assistant/gmail_access.dart';
+import 'package:ai_assistant/microsoft_access.dart';
 import 'package:ai_assistant/inbox.dart';
 import 'package:ai_assistant/itinerary.dart';
 import 'package:ai_assistant/knowledge.dart';
@@ -27,6 +29,84 @@ class _LockedStore implements MemoryStore {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'Gmail upgrades a saved password only after validation and retains its cursor',
+    (t) async {
+      const address = 'qa@example.invalid';
+      final id = await connectMail(
+        (gmailHost, address, 'old'),
+        fetch: (p, save) async {
+          p.cursor = 11;
+        },
+      );
+      try {
+        await t.pumpWidget(const MaterialApp(home: MailSettings()));
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('管理邮箱'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('改用 Google 登录'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('永久删除'), findsOneWidget);
+        expect(find.text(address), findsWidgets);
+        await t.tap(find.text('取消'));
+        await t.pumpAndSettle();
+        await t.pumpWidget(const SizedBox.shrink());
+        await expectLater(
+          renewMailAccess(
+            'bad',
+            id: id,
+            googleOAuth: true,
+            fetch: (p, save) async {
+              p.cursor = 99;
+              throw const FormatException();
+            },
+          ),
+          throwsFormatException,
+        );
+        final old = (await mailAccounts()).single.progress!;
+        expect(old.googleOAuth, isFalse);
+        expect(old.cursor, 11);
+        expect(old.login.$3, 'old');
+        final encoded = jsonEncode({
+          'clientId': '123-demo.apps.googleusercontent.com',
+          'grant': MailGrant(
+            'sample',
+            'refresh',
+            DateTime.now().add(const Duration(hours: 1)),
+          ).encode(),
+        });
+        await renewMailAccess(
+          encoded,
+          id: id,
+          googleOAuth: true,
+          fetch: (p, save) async {
+            expect(p.googleOAuth, isTrue);
+            expect(
+              await p.googleToken(save, const Duration(seconds: 1)),
+              'sample',
+            );
+          },
+        );
+        final upgraded = (await mailAccounts()).single;
+        expect(upgraded.id, id);
+        expect(upgraded.progress!.googleOAuth, isTrue);
+        expect(upgraded.progress!.cursor, 11);
+        await expectLater(
+          renewMailAccess('unverified', id: id, fetch: (p, save) async {}),
+          throwsA(anything),
+        );
+        expect((await mailAccounts()).single.progress!.login.$3, encoded);
+      } finally {
+        await disconnectMail(id);
+      }
+      expect(await mailAccounts(), isEmpty);
+      await syncMail(
+        force: true,
+        background: true,
+        fetch: (p, save) async => fail('removed mailbox'),
+      );
+    },
+  );
   testWidgets(
     'slow mail cannot block peers, overwrite pause or restore a removed account',
     (t) async {

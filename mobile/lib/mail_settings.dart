@@ -91,7 +91,11 @@ class _MailSettingsState extends State<MailSettings> {
 
   Future<void> renew(int id, MailProgress p) async {
     if (p.login.$1 == microsoftImapHost) {
-      await microsoft(id: id, existing: p.login.$2);
+      await signIn(id: id, existing: p.login.$2);
+      return;
+    }
+    if (p.googleOAuth) {
+      await signIn(google: true, id: id, existing: p.login.$2);
       return;
     }
     String password = '';
@@ -178,8 +182,9 @@ class _MailSettingsState extends State<MailSettings> {
     );
   }
 
-  Future<void> microsoft({int? id, String? existing}) async {
-    if (microsoftClientId.isEmpty) {
+  Future<void> signIn({bool google = false, int? id, String? existing}) async {
+    final service = google ? 'Google' : 'Microsoft';
+    if (!google && microsoftClientId.isEmpty) {
       setState(() => error = '此版本未配置 Microsoft 应用 ID，无法打开登录页');
       return;
     }
@@ -188,7 +193,7 @@ class _MailSettingsState extends State<MailSettings> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) => AlertDialog(
-          title: const Text('Outlook / Microsoft 365'),
+          title: Text(google ? 'Gmail 后台同步' : 'Outlook / Microsoft 365'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -203,8 +208,10 @@ class _MailSettingsState extends State<MailSettings> {
                     onChanged: (v) => update(() => address = v.trim()),
                   ),
                 const SizedBox(height: 12),
-                const Text(
-                  '向 Microsoft 申请 IMAP 访问及离线授权，用于只读同步。移除账户会删除本机授权和缓存。',
+                Text(
+                  google
+                      ? 'Google IMAP 权限包括读取、撰写、发送和永久删除全部邮件。助理仅以只读方式同步。移除账户后，仍需在 Google 账户中撤销应用授权。'
+                      : '向 Microsoft 申请 IMAP 访问及离线授权，用于只读同步。移除账户会删除本机授权和缓存。',
                 ),
               ],
             ),
@@ -216,7 +223,7 @@ class _MailSettingsState extends State<MailSettings> {
             ),
             FilledButton.icon(
               icon: const Icon(LucideIcons.logIn),
-              label: const Text('登录 Microsoft'),
+              label: Text('登录 $service'),
               onPressed:
                   RegExp(r'^[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+$')
                       .hasMatch(address)
@@ -230,17 +237,23 @@ class _MailSettingsState extends State<MailSettings> {
     if (ok != true || !mounted) return;
     await run(() async {
       try {
-        final grant = await authorizeMicrosoft(address: address);
+        final grant = google
+            ? await authorizeGmailSync(address)
+            : (await authorizeMicrosoft(address: address)).encode();
         if (!mounted) return;
         if (id == null) {
-          await connectMail((microsoftImapHost, address, grant.encode()));
+          await connectMail((
+            google ? gmailHost : microsoftImapHost,
+            address,
+            grant,
+          ), googleOAuth: google);
         } else {
-          await renewMailAccess(grant.encode(), id: id);
+          await renewMailAccess(grant, id: id, googleOAuth: google);
         }
       } on DuplicateMailbox {
         rethrow;
       } catch (_) {
-        error = 'Microsoft 登录未完成，请核对账户、授权及 IMAP 设置';
+        error = '$service 登录未完成，请核对账户、应用配置、授权及 IMAP 设置';
       }
     });
   }
@@ -357,6 +370,7 @@ class _MailSettingsState extends State<MailSettings> {
               '${p.paused || p.failed || p.more || p.count >= pendingLimit ? status : "已开启"} · 待核对 ${p.count} 项',
               if (time != null)
                 '上次成功 ${DateTime.fromMillisecondsSinceEpoch(time).toString().substring(0, 16)}',
+              if (p.googleOAuth) 'Google 登录',
             ].join('\n'),
           ),
           value: !p.paused,
@@ -440,6 +454,8 @@ class _MailSettingsState extends State<MailSettings> {
               onSelected: (action) async {
                 if (action == 'renew') {
                   await renew(id, p);
+                } else if (action == 'google') {
+                  await signIn(google: true, id: id, existing: p.login.$2);
                 } else {
                   await clear(account, disconnect: action == 'remove');
                 }
@@ -447,6 +463,11 @@ class _MailSettingsState extends State<MailSettings> {
               itemBuilder: (_) => [
                 if (!p.paused)
                   const PopupMenuItem(value: 'renew', child: Text('更新授权')),
+                if (!p.paused && p.login.$1 == gmailHost && !p.googleOAuth)
+                  const PopupMenuItem(
+                    value: 'google',
+                    child: Text('改用 Google 登录'),
+                  ),
                 if (p.count > 0 || p.warnings.isNotEmpty)
                   const PopupMenuItem(
                     value: 'clear',
@@ -530,7 +551,12 @@ class _MailSettingsState extends State<MailSettings> {
                     label: const Text('添加邮箱'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: busy ? null : () => microsoft(),
+                    onPressed: busy ? null : () => signIn(google: true),
+                    icon: const Icon(LucideIcons.logIn),
+                    label: const Text('Gmail · Google 登录'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => signIn(),
                     icon: const Icon(LucideIcons.logIn),
                     label: const Text('Outlook / Microsoft 365'),
                   ),

@@ -471,6 +471,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  gmail_background:
+    dependency: "direct main"
+    description:
+      path: "plugins/gmail_background"
+      relative: true
+    source: path
+    version: "1.0.0"
   health:
     dependency: "direct main"
     description:

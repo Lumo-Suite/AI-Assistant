@@ -377,15 +377,19 @@ Future<void> saveInboxMessage(
 Future<void> renewMailAccess(
   String password, {
   required int id,
+  bool googleOAuth = false,
   MailFetch fetch = fetchIncremental,
 }) async {
   final old = await _load(id);
-  if (old == null || password.trim().isEmpty) {
+  if (old == null ||
+      password.trim().isEmpty ||
+      old.progress.googleOAuth && !googleOAuth) {
     throw _Stale();
   }
   final candidate = MailProgress.decode({
     ...jsonDecode(jsonEncode(old.progress)) as Map<String, dynamic>,
     'password': password,
+    'googleOAuth': googleOAuth,
   });
   // Don't commit any checkpoints made with an unverified credential.
   await fetch(candidate, () async {});
@@ -398,6 +402,7 @@ class DuplicateMailbox implements Exception {}
 
 Future<int> connectMail(
   MailLogin login, {
+  bool googleOAuth = false,
   MailFetch fetch = fetchIncremental,
 }) async {
   await _initialize();
@@ -410,7 +415,7 @@ Future<int> connectMail(
       throw DuplicateMailbox();
     }
   }
-  final p = MailProgress(login);
+  final p = MailProgress(login, googleOAuth: googleOAuth);
   await fetch(p, () async {});
   p.lastSuccess = DateTime.now().millisecondsSinceEpoch;
   final key = await _cipher.newSecretKey();

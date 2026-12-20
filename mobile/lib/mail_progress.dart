@@ -1,4 +1,5 @@
 import 'ledger_data.dart';
+import 'gmail_access.dart';
 import 'inbox.dart';
 import 'mail_trips.dart';
 import 'microsoft_access.dart';
@@ -6,7 +7,7 @@ import 'reconciliation.dart';
 import 'statement.dart';
 
 const mailServers = {
-  'Gmail': 'imap.gmail.com',
+  'Gmail': gmailHost,
   'iCloud': 'imap.mail.me.com',
   'QQ': 'imap.qq.com',
   '163': 'imap.163.com',
@@ -25,7 +26,29 @@ ImportPlan alreadyBooked(Book book, ImportPlan pending) =>
     recordedMail(book, pending);
 
 class MailProgress {
-  MailProgress(MailLogin login) : _login = login;
+  MailProgress(MailLogin login, {this.googleOAuth = false}) : _login = login {
+    if (googleOAuth && login.$1 != gmailHost) {
+      throw const FormatException('Google 邮箱类型不匹配');
+    }
+  }
+  final bool googleOAuth;
+  Future<String> googleToken(
+    Future<void> Function() checkpoint,
+    Duration limit,
+  ) async {
+    if (!googleOAuth) throw const FormatException('请先登录 Google');
+    final result = await gmailToken(
+      login.$2,
+      login.$3,
+      now: DateTime.now(),
+    ).timeout(limit);
+    if (result.updated != null) {
+      _login = (login.$1, login.$2, result.updated!);
+      await checkpoint();
+    }
+    return result.access;
+  }
+
   MailLogin _login;
   MailLogin get login => _login;
   Future<String> microsoftToken(
@@ -65,6 +88,7 @@ class MailProgress {
     'host': login.$1,
     'user': login.$2,
     'password': login.$3,
+    if (googleOAuth) 'googleOAuth': true,
     if (inbox.enabled) 'inbox': inbox,
     if (inbox.enabled && trips.enabled) 'trips': trips,
     'validity': validity,
@@ -82,17 +106,22 @@ class MailProgress {
   };
 
   factory MailProgress.decode(Map<String, dynamic> data) {
-    final p = MailProgress((data['host'], data['user'], data['password']))
-      ..inbox = Inbox.decode(data['inbox'])
-      ..validity = data['validity']
-      ..cursor = data['cursor']
-      ..partialUid = data['partialUid']
-      ..offset = data['offset'] ?? 0
-      ..lastSuccess = data['success']
-      ..lastAttempt = data['attempt'] ?? data['success']
-      ..paused = data['paused'] ?? false
-      ..failed = data['failed']
-      ..more = data['more'];
+    final p =
+        MailProgress((
+            data['host'],
+            data['user'],
+            data['password'],
+          ), googleOAuth: data['googleOAuth'] == true)
+          ..inbox = Inbox.decode(data['inbox'])
+          ..validity = data['validity']
+          ..cursor = data['cursor']
+          ..partialUid = data['partialUid']
+          ..offset = data['offset'] ?? 0
+          ..lastSuccess = data['success']
+          ..lastAttempt = data['attempt'] ?? data['success']
+          ..paused = data['paused'] ?? false
+          ..failed = data['failed']
+          ..more = data['more'];
     if (p.inbox.enabled) p.trips = MailTrips.decode(data['trips']);
     for (final raw in data['rows']) {
       final b = Bill.fromJson(raw);

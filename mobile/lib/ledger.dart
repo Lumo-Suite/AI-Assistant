@@ -15,6 +15,7 @@ import 'portfolio_page.dart';
 import 'household_page.dart';
 import 'mail_progress.dart';
 import 'gmail_page.dart';
+import 'gmail_access.dart';
 import 'office_calendar.dart' show officeSupported;
 import 'mail_trip_page.dart';
 import 'microsoft_access.dart';

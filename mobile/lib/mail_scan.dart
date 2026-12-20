@@ -31,7 +31,12 @@ Future<T> _readInbox<T>(
   const timeout = Duration(seconds: 12);
   Duration remaining() => _remaining(timeout, clock, budget);
   try {
-    final access = microsoft
+    final access = p.googleOAuth
+        ? await p.googleToken(
+            checkpoint,
+            _remaining(const Duration(seconds: 15), clock, budget),
+          )
+        : microsoft
         ? await p.microsoftToken(
             checkpoint,
             now: DateTime.now(),

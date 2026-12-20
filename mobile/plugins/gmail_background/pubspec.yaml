@@ -1,0 +1,15 @@
+name: gmail_background
+description: Account-scoped Google authorization for headless mail workers.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: ^3.13.1
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.lumosuite.gmail_background
+        pluginClass: GmailBackgroundPlugin
