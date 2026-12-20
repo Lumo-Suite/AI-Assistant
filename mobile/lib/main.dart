@@ -265,9 +265,10 @@ class _HomeState extends State<Home> {
     itineraryChanges.addListener(readTravel);
     syncChanged.addListener(readTravel);
     readTravel();
-    unawaited(DailyAlert.start().catchError((Object _) {}));
+    unawaited(DailyAlert.restore().catchError((Object _) {}));
     careListener = AppLifecycleListener(
       onResume: () {
+        unawaited(DailyAlert.restore().catchError((Object _) {}));
         if (ModalRoute.of(context)?.isCurrent == true) refreshCare();
       },
     );

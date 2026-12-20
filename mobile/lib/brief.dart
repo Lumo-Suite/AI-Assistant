@@ -261,6 +261,7 @@ class _BriefState extends State<Brief> {
         if (time != null || alert) {
           await DailyAlert.start();
           disabled = !await DailyAlert.allowed();
+          if (time != null && !disabled) await DailyAlert.restore();
         }
       } catch (_) {
         errors.add('通知状态暂不可用');

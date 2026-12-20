@@ -139,23 +139,84 @@ class DailyAlert {
     );
   }
 
-  static Future<void> set(int? minutes) async {
+  static Future<void> _tail = Future.value();
+  static Future<void> _queue(Future<void> Function() task) {
+    final result = _tail.then((_) => task());
+    _tail = result.catchError((Object _) {});
+    return result;
+  }
+
+  static Future<void> restore() => _queue(() async {
+    if (!supported) return;
+    await start();
+    final prefs = SharedPreferencesAsync();
+    if (await prefs.getBool(_clearing) == true) {
+      await prefs.remove(key);
+      await _cancel(prefs);
+      return;
+    }
+    final minutes = await prefs.getInt(key);
+    if (minutes == null || !await allowed()) {
+      if (await _pending() != null) await _cancel(prefs);
+      return;
+    }
+    await _schedule(minutes);
+  });
+
+  static const _clearing = 'daily.brief.clearing';
+
+  static Future<PendingNotificationRequest?> _pending() async =>
+      (await plugin.pendingNotificationRequests())
+          .where((r) => r.id == id)
+          .firstOrNull;
+
+  static Future<void> _cancel(SharedPreferencesAsync prefs) async {
+    await plugin.cancel(id: id);
+    if (await _pending() != null) {
+      throw const FormatException('每日简报尚未取消，请重试');
+    }
+    await prefs.remove(_clearing);
+  }
+
+  static Future<void> set(int? minutes) => _queue(() async {
     await start();
     final prefs = SharedPreferencesAsync();
     if (minutes == null) {
-      await plugin.cancel(id: id);
+      await prefs.setBool(_clearing, true);
       await prefs.remove(key);
+      await _cancel(prefs);
       return;
     }
+    RangeError.checkValueInInterval(minutes, 0, 1439);
     if (!await allowed(request: true)) {
       throw const FormatException('通知未获授权，请在系统设置中允许通知');
     }
+    final previous = await prefs.getInt(key);
+    try {
+      await _schedule(minutes);
+      await prefs.remove(_clearing);
+      await prefs.setInt(key, minutes);
+    } catch (_) {
+      if (previous == null) {
+        await _cancel(prefs);
+      } else {
+        await _schedule(previous);
+      }
+      rethrow;
+    }
+  });
+
+  static Future<void> _schedule(int minutes) async {
+    RangeError.checkValueInInterval(minutes, 0, 1439);
     zones.initializeTimeZones();
     final location = tz.getLocation(
       (await FlutterTimezone.getLocalTimezone()).identifier,
     );
+    final token = 'brief:$minutes:${location.name}';
+    if ((await _pending())?.payload == token) return;
     await plugin.zonedSchedule(
       id: id,
+      payload: token,
       title: 'AI Assistant',
       body: '每日简报已就绪，打开消息中心查看',
       scheduledDate: nextBrief(tz.TZDateTime.now(location), minutes),
@@ -166,6 +227,8 @@ class DailyAlert {
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       matchDateTimeComponents: DateTimeComponents.time,
     );
-    await prefs.setInt(key, minutes);
+    if ((await _pending())?.payload != token) {
+      throw const FormatException('每日简报未加入系统通知队列，请重试');
+    }
   }
 }
