@@ -24,13 +24,15 @@ Future<void> main() async {
       {'2026-12': 12345},
     ),
   );
+  Future<void> stop(String stage) async {
+    await marker.writeAsString(stage, flush: true);
+    await Completer<void>().future;
+  }
+
   PersonalStorage interrupted(String stage) => PersonalStorage(
     name: name,
     legacyPrefix: name,
-    beforeCommit: () async {
-      await marker.writeAsString(stage, flush: true);
-      await Completer<void>().future;
-    },
+    beforeCommit: () => stop(stage),
   );
   try {
     if (!await marker.exists()) {
@@ -44,7 +46,15 @@ Future<void> main() async {
       throw StateError('unexpected commit');
     }
     final stage = await marker.readAsString();
-    if (!['writing', 'rotating', 'restoring'].contains(stage)) return;
+    if (![
+      'writing',
+      'rotating',
+      'retiring',
+      'removed',
+      'restoring',
+    ].contains(stage)) {
+      return;
+    }
     final actual = await api.getString(ledgerKey);
     final db = await api.open();
     final result = await db.rawQuery('PRAGMA integrity_check');
@@ -62,9 +72,36 @@ Future<void> main() async {
     }
     if (stage == 'rotating') {
       if (await api.lastRotation() != null ||
-          await PersonalStorage.secure.read(key: '$name.key.1') == null ||
-          !await api.rotateKey()) {
+          await PersonalStorage.secure.read(key: '$name.key.1') == null) {
         throw StateError('key rotation recovery failed');
+      }
+      await PersonalStorage(
+        name: name,
+        legacyPrefix: name,
+        beforeKeyRemoval: () => stop('retiring'),
+      ).rotateKey();
+      throw StateError('unexpected cleanup');
+    }
+    if (stage == 'retiring' || stage == 'removed') {
+      final pending = await db.query('key_retirements');
+      if (await api.lastRotation() == null ||
+          pending.single['generation'] != 0 ||
+          await PersonalStorage.secure.containsKey(key: name) !=
+              (stage == 'retiring')) {
+        throw StateError('retirement recovery failed');
+      }
+      if (stage == 'retiring') {
+        await PersonalStorage(
+          name: name,
+          legacyPrefix: name,
+          afterKeyRemoval: () => stop('removed'),
+        ).retryKeyCleanup();
+        throw StateError('unexpected cleanup commit');
+      }
+      if (!await api.retryKeyCleanup() ||
+          (await db.query('key_retirements')).isNotEmpty ||
+          await api.getString(ledgerKey) != next) {
+        throw StateError('cleanup retry failed');
       }
       final writer = interrupted('restoring');
       await writer.getString(ledgerKey);

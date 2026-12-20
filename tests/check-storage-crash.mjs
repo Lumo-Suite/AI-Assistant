@@ -58,8 +58,12 @@ try {
   console.log("Stopped simulator fixture before SQLite commit");
   await stage(marker, "rotating");
   console.log("Verified write rollback and stopped during key rotation");
+  await stage(marker, "retiring");
+  console.log("Verified rotation rollback and stopped before old key removal");
+  await stage(marker, "removed");
+  console.log("Verified committed rotation and stopped after old key removal");
   await stage(marker, "restoring");
-  console.log("Verified key recovery and stopped before restore commit");
+  console.log("Verified cleanup retry and stopped before restore commit");
   await stage(marker, "verified");
   unlinkSync(marker);
   console.log(

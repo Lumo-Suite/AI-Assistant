@@ -92,11 +92,14 @@ class PersonalStorage extends SharedPreferencesAsync {
   PersonalStorage({
     this.name = 'assistant.personal.v1',
     this.beforeCommit,
+    this.beforeKeyRemoval,
+    this.afterKeyRemoval,
     this.legacyPrefix = '',
   });
   final String legacyPrefix;
   final String name;
   final Future<void> Function()? beforeCommit;
+  final Future<void> Function()? beforeKeyRemoval, afterKeyRemoval;
   static const secure = FlutterSecureStorage(
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.unlocked_this_device,
@@ -141,13 +144,12 @@ class PersonalStorage extends SharedPreferencesAsync {
     return key;
   }
 
-  // The committed SQLite generation selects the key. An interrupted rotation
-  // can leave an unused key but never makes the previous data unreadable.
+  // Commit the retirement request with the data. Secure storage cannot
+  // participate in the SQLite transaction.
   Future<bool> rotateKey() async {
     final db = await open();
-    final retired = await db.transaction((tx) async {
+    await db.transaction((tx) async {
       final old = await _key(tx);
-      final previous = await _activeName(tx);
       final generation =
           (Sqflite.firstIntValue(
                 await tx.rawQuery(
@@ -179,12 +181,52 @@ class PersonalStorage extends SharedPreferencesAsync {
         'generation': generation,
         'stamp': DateTime.now().millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.execute(
+        'CREATE TABLE IF NOT EXISTS key_retirements(generation INTEGER PRIMARY KEY)',
+      );
+      await tx.insert('key_retirements', {'generation': generation - 1});
       await beforeCommit?.call();
-      return previous;
     });
+    return retryKeyCleanup();
+  }
+
+  Future<bool> retryKeyCleanup() async {
     try {
-      await secure.delete(key: retired);
-      return await secure.read(key: retired) == null;
+      final db = await open();
+      return await db.transaction((tx) async {
+        final exists = await tx.rawQuery(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='key_retirements'",
+        );
+        if (exists.isEmpty) return true;
+        final retired = await tx.query('key_retirements');
+        if (retired.isEmpty) return true;
+        final current = Sqflite.firstIntValue(
+          await tx.rawQuery('SELECT generation FROM key_state WHERE id=1'),
+        );
+        if (current == null || current < 1) return false;
+        final generations = retired
+            .map((row) => row['generation'] as int)
+            .toList();
+        if (generations.any((g) => g < 0 || g >= current)) return false;
+        final encoded = await secure.read(key: '$name.key.$current');
+        if (encoded == null) return false;
+        final active = SecretKey(base64Decode(encoded));
+        final versions = await tx.query('versions', columns: ['id', 'slot']);
+        for (final row in versions) {
+          await _read(tx, row['slot'] as String, row['id'] as int, active);
+        }
+        await beforeKeyRemoval?.call();
+        for (final generation in generations) {
+          final key = generation == 0 ? name : '$name.key.$generation';
+          if (await secure.containsKey(key: key)) {
+            await secure.delete(key: key);
+          }
+          if (await secure.read(key: key) != null) return false;
+        }
+        await afterKeyRemoval?.call();
+        await tx.delete('key_retirements');
+        return true;
+      });
     } catch (_) {
       return false;
     }

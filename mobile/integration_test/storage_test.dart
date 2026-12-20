@@ -589,6 +589,51 @@ void main() {
       expect(restored.entries.single.title, 'first');
     },
   );
+  testWidgets(
+    'cleanup requires readable history and never retires the active generation',
+    (t) async {
+      final api = PersonalStorage(
+        name: name,
+        legacyPrefix: name,
+        beforeKeyRemoval: () async => throw StateError('interrupted cleanup'),
+      );
+      final agenda = Agenda(api);
+      await agenda.read();
+      await agenda.replace([Entry('first', DateTime(2026, 1, 1))]);
+      await agenda.replace([Entry('last', DateTime(2026, 1, 2))]);
+      final history = await api.versions(Agenda.key);
+      expect(await api.rotateKey(), isFalse);
+      await (await api.open()).close();
+      final fresh = storage();
+      final db = await fresh.open();
+      final old = history.last.id;
+      final row = (await db.query(
+        'chunks',
+        where: 'version=?',
+        whereArgs: [old],
+      )).single;
+      await db.delete('chunks', where: 'version=?', whereArgs: [old]);
+      expect(await fresh.retryKeyCleanup(), isFalse);
+      expect(await PersonalStorage.secure.containsKey(key: name), isTrue);
+      await db.insert('chunks', row);
+      await db.insert('key_retirements', {'generation': 1});
+      expect(await fresh.retryKeyCleanup(), isFalse);
+      expect(await PersonalStorage.secure.containsKey(key: name), isTrue);
+      expect(
+        await PersonalStorage.secure.containsKey(key: '$name.key.1'),
+        isTrue,
+      );
+      await db.delete('key_retirements', where: 'generation=1');
+      expect(await fresh.retryKeyCleanup(), isTrue);
+      expect(await fresh.retryKeyCleanup(), isTrue);
+      expect(await PersonalStorage.secure.containsKey(key: name), isFalse);
+      expect(await fresh.versions(Agenda.key), history);
+      final recovered = Agenda(fresh);
+      await recovered.read();
+      expect(recovered.entries.single.title, 'last');
+      expect((await fresh.preview(Agenda.key, old)).target.records, 1);
+    },
+  );
   testWidgets('restore creates a new revision and rejects a stale preview', (
     t,
   ) async {

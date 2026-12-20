@@ -30,7 +30,10 @@ import 'planner.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   LucideIcons.forceCompileTimeTreeShaking();
-  if (supportsLibrary) personalPreferences = PersonalStorage.new;
+  if (supportsLibrary) {
+    personalPreferences = PersonalStorage.new;
+    unawaited(PersonalStorage().retryKeyCleanup());
+  }
   runApp(
     Assistant(
       agenda: Agenda(personalPreferences()),

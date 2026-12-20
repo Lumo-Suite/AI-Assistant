@@ -22,6 +22,7 @@ class VersionsPage extends StatefulWidget {
 class _VersionsPageState extends State<VersionsPage> {
   late final versions = widget.store.versions(widget.slot);
   late Future<DateTime?> rotated = widget.store.lastRotation();
+  late Future<bool> cleanup = widget.store.retryKeyCleanup();
   bool busy = false;
   String? error;
   String label(String action) => switch (action) {
@@ -62,7 +63,7 @@ class _VersionsPageState extends State<VersionsPage> {
       final removed = await widget.store.rotateKey();
       if (!mounted) return;
       rotated = widget.store.lastRotation();
-      if (!removed) error = '新密钥已生效，旧密钥尚未清除';
+      cleanup = Future.value(removed);
     } catch (_) {
       error = '密钥更换失败，请检查可用空间和存储权限';
     } finally {
@@ -167,6 +168,28 @@ class _VersionsPageState extends State<VersionsPage> {
                         ),
                       ),
                       onTap: busy ? null : rotate,
+                    ),
+                    FutureBuilder<bool>(
+                      future: cleanup,
+                      builder: (_, state) {
+                        if (state.connectionState != ConnectionState.done) {
+                          return const LinearProgressIndicator();
+                        }
+                        if (state.data == true) return const SizedBox.shrink();
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('旧密钥清理未确认'),
+                          trailing: IconButton(
+                            tooltip: '重试清理',
+                            icon: const Icon(LucideIcons.refreshCw),
+                            onPressed: busy
+                                ? null
+                                : () => setState(() {
+                                    cleanup = widget.store.retryKeyCleanup();
+                                  }),
+                          ),
+                        );
+                      },
                     ),
                     const Divider(),
                     if (error != null)
