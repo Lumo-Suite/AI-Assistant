@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { call, dateText, remove, type State } from "./api";
 import { classifyMail, mailCategories } from "../desktop/travel.mjs";
 import { Reminder } from "./Reminder";
@@ -34,6 +34,7 @@ type Account = {
   address: string;
   host?: string;
   provider?: string;
+  revision?: string;
 };
 const accountLabel = (a: Account) =>
   a.provider === "自定义 IMAP" ? a.address + " · " + a.host : a.address;
@@ -156,23 +157,94 @@ export function Inbox({
     [query, search] = useState(""),
     [filter, mode] = useState("all");
   const [notice, inform] = useState(""),
-    [busy, wait] = useState(false);
+    [working, wait] = useState("");
+  const busy = !!working;
+  const [syncing, sync] = useState("");
+  const syncGeneration = useRef(0);
+  const [lastSync, receivedAt] = useState(0);
+  const [failures, setFailures] = useState<Record<string, string>>({});
   const [selected, open] = useState<Message>(),
     [body, read] = useState(""),
     [draft, write] = useState("");
   const [loaded, done] = useState(false);
   const generation = useRef(0);
+  const connections = useRef(state.accounts);
+  useLayoutEffect(() => {
+    const previous = connections.current;
+    connections.current = state.accounts;
+    const changed = new Set(
+      previous
+        .filter(
+          (a) =>
+            !state.accounts.some(
+              (b) => a.id === b.id && a.revision === b.revision,
+            ),
+        )
+        .map((a) => a.id),
+    );
+    if (!changed.size) return;
+    const lostScope =
+      account === "all"
+        ? !state.accounts.length
+        : account !== "apple" && !state.accounts.some((a) => a.id === account);
+    if (lostScope) {
+      select(state.accounts.length ? "all" : "apple");
+      done(false);
+    }
+    if (lostScope || changed.has(syncing)) {
+      syncGeneration.current++;
+      sync("");
+    }
+    set((rows) => rows.filter((m) => !changed.has(m.account)));
+    setFailures((errors) =>
+      Object.fromEntries(
+        Object.entries(errors).filter(([id]) => !changed.has(id)),
+      ),
+    );
+    if (changed.has(working)) {
+      generation.current++;
+      wait("");
+    }
+    if (selected && changed.has(selected.account)) {
+      open(undefined);
+      write("");
+      read("");
+    }
+    if (
+      (!selected && (account === "all" || changed.has(account))) ||
+      changed.has(working) ||
+      (selected && changed.has(selected.account))
+    ) {
+      inform("邮箱连接已变化，请重新收取邮件");
+    }
+  }, [state.accounts]);
+  useEffect(() => {
+    summary(
+      messages.length
+        ? dateText(lastSync) +
+            " 收取 · " +
+            messages.length +
+            " 封，未读 " +
+            messages.filter((m) => !m.read).length +
+            " 封，星标 " +
+            messages.filter((m) => m.flagged).length +
+            " 封" +
+            (Object.keys(failures).length ? " · 部分同步失败" : "")
+        : "",
+    );
+  }, [messages, failures, summary, lastSync]);
   useEffect(() => {
     if (!target) return;
     const [, account, validity, uid] = target.source.split("/");
     if (draft && !confirm("放弃当前回复并打开原邮件？")) return;
     add(false);
     const version = ++generation.current;
-    wait(true);
+    wait(account);
     inform("");
     call<Message & { body: string }>("mail", {
       op: "original",
       account,
+      revision: connections.current.find((a) => a.id === account)?.revision,
       validity,
       id: Number(uid),
     })
@@ -186,7 +258,7 @@ export function Inbox({
         if (version === generation.current) inform(label(e) || "无法打开原信");
       })
       .finally(() => {
-        if (version === generation.current) wait(false);
+        if (version === generation.current) wait("");
       });
   }, [target]);
   const accounts: Account[] = [
@@ -199,63 +271,82 @@ export function Inbox({
   };
   function reset(id: string) {
     generation.current++;
+    syncGeneration.current++;
+    sync("");
     select(id);
     open(undefined);
     set([]);
     done(false);
-    wait(false);
+    wait("");
+    setFailures({});
     inform("");
     write("");
     read("");
   }
-  async function refresh() {
-    const version = ++generation.current;
+  async function refresh(only?: string) {
+    const version = ++syncGeneration.current;
+    const scope = only ?? account;
     const targets = accounts.filter((a) =>
-      account === "all" ? a.id !== "apple" : a.id === account,
+      scope === "all" ? a.id !== "apple" : a.id === scope,
     );
-    wait(true);
+    sync(scope);
     inform("");
-    const results = await Promise.allSettled(
+    if (!only) {
+      set([]);
+      setFailures({});
+      done(false);
+    }
+    await Promise.all(
       targets.map(async (a) => {
-        const rows = await call<Message[]>("mail", {
-          op: "list",
-          account: a.id,
+        let rows: Message[] = [];
+        let error = "";
+        try {
+          rows = await call<Message[]>("mail", {
+            op: "list",
+            account: a.id,
+            revision: a.revision,
+          });
+        } catch (e) {
+          error = label(e) || "收取失败";
+        }
+        if (
+          version !== syncGeneration.current ||
+          (a.id !== "apple" &&
+            !connections.current.some(
+              (x) => x.id === a.id && x.revision === a.revision,
+            ))
+        )
+          return;
+        if (!error) {
+          receivedAt(Date.now());
+          set((current) =>
+            [
+              ...current.filter((m) => m.account !== a.id),
+              ...rows.map((m) => ({ ...m, account: a.id })),
+            ].sort((a, b) => b.received - a.received),
+          );
+        }
+        setFailures((current) => {
+          const next = { ...current };
+          if (error) next[a.id] = error;
+          else delete next[a.id];
+          return next;
         });
-        return rows.map((m) => ({ ...m, account: a.id }));
       }),
     );
-    if (version !== generation.current) return;
-    const rows: Message[] = [],
-      errors: string[] = [];
-    results.forEach((result, i) => {
-      if (result.status === "fulfilled") rows.push(...result.value);
-      else errors.push(accountLabel(targets[i]) + " · " + label(result.reason));
-    });
-    summary(
-      rows.length
-        ? dateText(Date.now()) +
-            " 收取 · " +
-            rows.length +
-            " 封，未读 " +
-            rows.filter((m) => !m.read).length +
-            " 封，星标 " +
-            rows.filter((m) => m.flagged).length +
-            " 封"
-        : "",
-    );
-    set(rows.sort((a, b) => b.received - a.received));
+    if (version !== syncGeneration.current) return;
     done(true);
-    inform(errors.join("；"));
-    wait(false);
+    sync("");
   }
   async function act(m: Message, op: string, value?: boolean | string) {
     if (busy) return;
     const version = ++generation.current;
-    wait(true);
+    wait(m.account);
     inform("");
     try {
       const result = await call<Message & { body: string }>("mail", {
         account: m.account,
+        revision: connections.current.find((a) => a.id === m.account)?.revision,
         id: m.id,
         validity: m.validity,
         op,
@@ -277,9 +368,9 @@ export function Inbox({
         if (selected) open(changed);
       }
     } catch (e) {
-      inform(label(e) || "操作失败");
+      if (generation.current === version) inform(label(e) || "操作失败");
     } finally {
-      if (generation.current === version) wait(false);
+      if (generation.current === version) wait("");
     }
   }
   const visible = messages.filter(
@@ -325,6 +416,8 @@ export function Inbox({
             onClick={() => {
               if (!draft || confirm("放弃未保存的回复？")) {
                 open(undefined);
+                read("");
+                write("");
                 inform("");
               }
             }}
@@ -453,9 +546,13 @@ export function Inbox({
             </option>
           ))}
         </select>
-        <button className="primary" disabled={busy} onClick={refresh}>
+        <button
+          className="primary"
+          disabled={busy || !!syncing}
+          onClick={() => refresh()}
+        >
           <RefreshCw />
-          {busy ? "同步中…" : "收取邮件"}
+          {syncing ? "同步中…" : "收取邮件"}
         </button>
         <button disabled={busy} onClick={() => add(true)}>
           <Plus />
@@ -493,6 +590,23 @@ export function Inbox({
         </select>
       </div>
       {notice && <p className="error">{notice}</p>}
+      {accounts
+        .filter((a) => failures[a.id])
+        .map((a) => (
+          <div key={a.id} className="line wrap" role="alert">
+            <span className="error grow">
+              {accountLabel(a)} · {failures[a.id]}
+            </span>
+            <button
+              disabled={busy || !!syncing}
+              onClick={() => refresh(a.id)}
+              title={"重试 " + accountLabel(a)}
+            >
+              <RefreshCw />
+              重试
+            </button>
+          </div>
+        ))}
       {visible.map((m) => (
         <div key={key(m)} className="row">
           {flag(m)}
@@ -510,9 +624,14 @@ export function Inbox({
           <small>{dateText(m.received)}</small>
         </div>
       ))}
-      {!visible.length && !busy && (
-        <div className="empty">{loaded ? "没有匹配邮件" : "尚未收取邮件"}</div>
-      )}
+      {!visible.length &&
+        !busy &&
+        !syncing &&
+        !Object.keys(failures).length && (
+          <div className="empty">
+            {loaded ? "没有匹配邮件" : "尚未收取邮件"}
+          </div>
+        )}
     </>
   );
 }

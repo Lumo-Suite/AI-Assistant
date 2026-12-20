@@ -191,13 +191,16 @@ function Page() {
     const form = e.currentTarget;
     const values = Object.fromEntries(new FormData(form));
     if (
-      provider === "自定义 IMAP" &&
+      (editing || provider === "自定义 IMAP") &&
       !confirm(
         "向 " +
-          String(values.host).trim().toLowerCase() +
+          (editing?.host ?? String(values.host).trim().toLowerCase()) +
           "（TLS 993）提交 " +
           values.address +
-          " 的授权码进行验证？",
+          " 的授权码进行验证？" +
+          (editing
+            ? "更新成功后会关闭该邮箱的旧连接，清空桌面端尚未保存的回复。"
+            : ""),
       )
     )
       return;
@@ -436,7 +439,7 @@ function Page() {
                                 "（" +
                                 a.host +
                                 "）" +
-                                "？邮箱原件和服务商授权保持不变。",
+                                "？桌面端该邮箱尚未保存的回复将清空。邮箱原件和服务商授权保持不变。",
                             )
                           )
                             void send("remove", {

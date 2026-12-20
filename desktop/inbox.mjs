@@ -4,6 +4,19 @@ import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import { mailAction } from "./organizer.mjs";
 
+const active = new WeakMap();
+function stopConnections(db, id) {
+  const pending = active.get(db)?.get(id);
+  if (!pending) return;
+  active.get(db).delete(id);
+  pending.abort();
+}
+
+export function disconnectAccount(db, id) {
+  db.remove(id);
+  stopConnections(db, id);
+}
+
 export const providers = {
   Gmail: "imap.gmail.com",
   iCloud: "imap.mail.me.com",
@@ -68,9 +81,10 @@ export async function saveAccount(
     revision: randomUUID(),
     secret: storage.encryptString(data.password).toString("base64"),
   });
+  if (existing) stopConnections(db, existing.id);
 }
 
-export async function connect(account, secret, run) {
+export async function connect(account, secret, run, signal) {
   const client = new ImapFlow({
     host: account.host,
     port: 993,
@@ -84,16 +98,22 @@ export async function connect(account, secret, run) {
     tls: { minVersion: "TLSv1.2" },
   });
   client.on("error", () => client.close());
+  const close = () => client.close();
+  signal?.addEventListener("abort", close, { once: true });
   try {
     await client.connect();
+    signal?.throwIfAborted();
     await client.mailboxOpen("INBOX");
+    signal?.throwIfAborted();
     return await run(client);
   } catch (e) {
+    if (signal?.aborted) throw new MailError("邮箱已断开或授权已更新");
     if (e instanceof MailError) throw e;
     if (e.authenticationFailed)
       throw Error("邮箱认证失败，请检查 IMAP 权限和应用专用密码");
     throw Error("无法完成邮箱操作，请检查网络、IMAP 地址与服务商授权");
   } finally {
+    signal?.removeEventListener("abort", close);
     client.close();
   }
 }
@@ -112,7 +132,7 @@ function header(row, validity) {
   };
 }
 
-export async function imapAction(client, data, account) {
+export async function imapAction(client, data, account, signal) {
   const validity = String(client.mailbox.uidValidity);
   const { id, op, value } = data;
   if (op === "list") {
@@ -140,6 +160,7 @@ export async function imapAction(client, data, account) {
   if (op === "read" || op === "flag") {
     const flag = op === "read" ? "\\Seen" : "\\Flagged";
     const method = value ? "messageFlagsAdd" : "messageFlagsRemove";
+    signal?.throwIfAborted();
     await client[method](String(id), [flag], { uid: true });
     const updated = await client.fetchOne(String(id), query, { uid: true });
     if (!updated || updated.flags.has(flag) !== value)
@@ -186,6 +207,7 @@ export async function imapAction(client, data, account) {
       references: envelope.messageId,
       text: value,
     });
+    signal?.throwIfAborted();
     if (
       !(await client.append(folder.path, draft.message, ["\\Draft", "\\Seen"]))
     )
@@ -199,10 +221,29 @@ export async function inboxAction(store, safeStorage, data) {
   if (data.account === "apple") return mailAction(data);
   const account = store.get(data.account);
   if (account?.kind !== "account") throw Error("请选择已连接的邮箱");
+  if (
+    data.revision !== undefined &&
+    data.revision !== (account.revision ?? account.id)
+  )
+    throw new MailError("邮箱授权已变化，请刷新");
   const secret = safeStorage.decryptString(
     Buffer.from(account.secret, "base64"),
   );
-  return connect(account, secret, (client) =>
-    imapAction(client, data, account),
+  if (!active.has(store)) active.set(store, new Map());
+  const sessions = active.get(store);
+  let session = sessions.get(account.id);
+  if (!session) {
+    session = new AbortController();
+    sessions.set(account.id, session);
+  }
+  const { signal } = session;
+  const result = await connect(
+    account,
+    secret,
+    (client) => imapAction(client, data, account, signal),
+    signal,
   );
+  if (signal.aborted || store.get(account.id)?.secret !== account.secret)
+    throw new MailError("邮箱已断开或授权已更新");
+  return result;
 }

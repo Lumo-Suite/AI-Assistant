@@ -1,7 +1,12 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { providers, normalizeAccount, saveAccount } from "./inbox.mjs";
+import {
+  providers,
+  normalizeAccount,
+  saveAccount,
+  disconnectAccount,
+} from "./inbox.mjs";
 import { saveModel, testModel } from "./model-settings.mjs";
 
 const lifetime = 15 * 60 * 1000;
@@ -232,7 +237,7 @@ export async function openMailAdmin({
         const row = db.list("account").find((a) => a.id === data.id);
         if (!row || (row.revision ?? row.id) !== data.revision) return stale();
         if (data.op === "remove") {
-          db.remove(row.id);
+          disconnectAccount(db, row.id);
           emit();
           return reply(200, state());
         }

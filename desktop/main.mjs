@@ -23,7 +23,12 @@ import { randomUUID } from "node:crypto";
 import { openStore, readDocument } from "./store.mjs";
 import { taskTools, toolCatalog } from "./tools.mjs";
 import { promisify } from "node:util";
-import { saveAccount, providers, inboxAction } from "./inbox.mjs";
+import {
+  saveAccount,
+  providers,
+  inboxAction,
+  disconnectAccount,
+} from "./inbox.mjs";
 import { openMailAdmin } from "./mail-admin.mjs";
 import { endpoint, saveModel, testModel } from "./model-settings.mjs";
 import { hotelPage, saveVacation } from "./vacation.mjs";
@@ -712,8 +717,9 @@ function start() {
           cities: cityOptions,
           accounts: db
             .list("account")
-            .map(({ id, provider, address, host }) => ({
+            .map(({ id, provider, address, host, revision }) => ({
               id,
+              revision: revision ?? id,
               provider,
               address,
               host,
@@ -848,6 +854,10 @@ function start() {
         break;
       case "delete":
         if (!item) break;
+        if (item.kind === "account") {
+          disconnectAccount(db, item.id);
+          break;
+        }
         if (item.kind === "chat") {
           const tasks = db.list("task").filter((t) => t.sessionId === item.id);
           if (

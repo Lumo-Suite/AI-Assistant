@@ -38,6 +38,7 @@ test(
       },
     );
     const commands = [];
+    let holdFetch;
     const service = tls.createServer(
       { key: certificate.private, cert: certificate.cert },
       (socket) => {
@@ -62,6 +63,7 @@ test(
           else if (op === "SELECT" || op === "EXAMINE")
             payload =
               "* 1 EXISTS\r\n* OK [UIDVALIDITY 40] Valid\r\n* OK [UIDNEXT 9] Next\r\n";
+          else if (op === "FETCH" && holdFetch) return holdFetch();
           else if (op === "FETCH")
             payload =
               '* 1 FETCH (UID 8 FLAGS () RFC822.SIZE 22 INTERNALDATE "11-Dec-2026 10:00:00 +0800" ENVELOPE (NIL "Local test" NIL NIL NIL NIL NIL NIL NIL NIL))\r\n';
@@ -139,7 +141,34 @@ test(
     assert.equal(mail.validity, "40");
     assert.equal(commands.filter((cmd) => cmd === "LOGIN").length, 3);
     assert.deepEqual(destinations.slice(1), Array(3).fill([host, 993, host]));
-    assert.equal((await send("remove", account)).status, 200);
+    async function whileFetching(action) {
+      const { promise, resolve } = Promise.withResolvers();
+      holdFetch = resolve;
+      const stopped = assert.rejects(
+        inboxAction(db, storage, { account: account.id, op: "list" }),
+        /断开或授权已更新/,
+      );
+      await promise;
+      const result = await action();
+      assert.equal(result.status, 200);
+      await stopped;
+      holdFetch = null;
+      return result.body;
+    }
+    const updated = await whileFetching(() =>
+      send("update", { ...account, password: "sample-valid-new" }),
+    );
+    const [replacement] = updated.accounts;
+    assert.notEqual(replacement.revision, account.revision);
+    await assert.rejects(
+      inboxAction(db, storage, {
+        account: account.id,
+        revision: account.revision,
+        op: "list",
+      }),
+      /授权已变化/,
+    );
+    await whileFetching(() => send("remove", replacement));
     await assert.rejects(
       inboxAction(db, storage, { account: account.id, op: "list" }),
       /请选择/,
