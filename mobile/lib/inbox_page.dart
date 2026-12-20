@@ -16,6 +16,8 @@ class InboxPage extends StatefulWidget {
   const InboxPage({
     super.key,
     required this.accounts,
+    this.load = mailAccounts,
+    this.sync,
     this.save = saveInboxMessage,
     this.readOriginal,
     this.replyTarget = originalReplyTarget,
@@ -23,6 +25,8 @@ class InboxPage extends StatefulWidget {
     this.trips,
   });
   final List<MailAccount> accounts;
+  final Future<List<MailAccount>> Function() load;
+  final Future<bool> Function(int?)? sync;
   final Future<String> Function(int, String)? readOriginal;
   final Future<ReplyTarget> Function(int, String) replyTarget;
   final Future<bool> Function(Uri)? compose;
@@ -33,10 +37,65 @@ class InboxPage extends StatefulWidget {
 }
 
 class _InboxPageState extends State<InboxPage> {
+  late List<MailAccount> mailboxes = widget.accounts;
+  late final AppLifecycleListener lifecycle;
+  bool refreshing = false, readFailed = false;
+  int revision = 0;
   int account = 0;
   MailGroup? group;
   bool pending = false, important = false;
   String query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    lifecycle = AppLifecycleListener(onResume: reload);
+    syncChanged.addListener(reload);
+  }
+
+  @override
+  void dispose() {
+    lifecycle.dispose();
+    syncChanged.removeListener(reload);
+    super.dispose();
+  }
+
+  Future<void> reload() async {
+    final request = ++revision;
+    try {
+      final next = await widget.load();
+      if (!mounted || request != revision) return;
+      setState(() {
+        mailboxes = next;
+        readFailed = false;
+      });
+    } catch (_) {
+      if (mounted && request == revision) setState(() => readFailed = true);
+    }
+  }
+
+  Future<void> refreshInbox() async {
+    if (refreshing) return;
+    setState(() => refreshing = true);
+    final id = account == 0 ? null : account;
+    var ok = false;
+    try {
+      ok =
+          await (widget.sync?.call(id) ??
+              syncMail(force: true, id: id, inboxOnly: true));
+    } catch (_) {
+      // Reload peers even if one mailbox is unavailable.
+    }
+    if (!mounted) return;
+    await reload();
+    if (!mounted) return;
+    setState(() => refreshing = false);
+    if (!ok) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('部分邮件未能同步，请检查网络和邮箱授权')));
+    }
+  }
+
   Future<void> edit(MailAccount a, InboxMessage m) async {
     final controller = TextEditingController(text: m.draft);
     bool follow = m.follow,
@@ -380,9 +439,14 @@ class _InboxPageState extends State<InboxPage> {
 
   @override
   Widget build(BuildContext context) {
-    final accounts = widget.accounts
+    final accounts = mailboxes
         .where((a) => a.progress?.inbox.enabled == true && !a.progress!.paused)
         .toList();
+    final selected = accounts.where((a) => a.id == account).firstOrNull;
+    final unavailable = account != 0 && selected == null;
+    final failures = accounts.where(
+      (a) => (account == 0 || a.id == account) && a.progress!.failed,
+    );
     final entries =
         [
           for (final a in accounts)
@@ -402,6 +466,16 @@ class _InboxPageState extends State<InboxPage> {
       appBar: AppBar(
         title: const Text('统一收件箱'),
         actions: [
+          IconButton(
+            tooltip: '刷新收件箱',
+            onPressed: refreshing ? null : refreshInbox,
+            icon: refreshing
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(LucideIcons.refreshCw),
+          ),
           PopupMenuButton<int>(
             tooltip: '筛选账户',
             initialValue: account,
@@ -461,15 +535,18 @@ class _InboxPageState extends State<InboxPage> {
                           ],
                         ),
                       ),
-                      if (account != 0)
-                        Text(
-                          accounts
-                              .firstWhere((a) => a.id == account)
-                              .progress!
-                              .login
-                              .$2,
-                        ),
-                      if (entries.isEmpty) const Center(child: Text('暂无匹配邮件')),
+                      if (selected != null) Text(selected.progress!.login.$2),
+                      if (readFailed) const Text('读取失败，正在显示上次的邮件'),
+                      for (final a in failures)
+                        Text('${a.progress!.login.$2} · 同步失败，显示本机邮件'),
+                      if (unavailable)
+                        TextButton.icon(
+                          onPressed: () => setState(() => account = 0),
+                          icon: const Icon(LucideIcons.users),
+                          label: const Text('该邮箱不可用，查看全部账户'),
+                        )
+                      else if (entries.isEmpty)
+                        const Center(child: Text('暂无匹配邮件')),
                     ],
                   );
                 }

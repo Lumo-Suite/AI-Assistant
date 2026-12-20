@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:ai_assistant/inbox.dart';
 import 'package:ai_assistant/inbox_page.dart';
 import 'package:ai_assistant/mail_reply.dart';
 import 'package:ai_assistant/mail_progress.dart';
+import 'package:ai_assistant/mail_sync.dart';
 import 'package:enough_mail/mime.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -150,6 +152,70 @@ void main() {
       expect(find.textContaining('发送状态请在邮箱中确认'), findsOneWidget);
     },
   );
+  testWidgets('refresh retains filters and ignores a late load after removal', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(320, 568);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    MailProgress box(String name, String subject) {
+      final p = MailProgress(('test.invalid', name, 'test'));
+      p.inbox.setEnabled(true);
+      p.inbox.refresh([
+        InboxMessage('1:5', 'demo', subject, 'Please confirm', null),
+      ]);
+      return p;
+    }
+
+    final other = (id: 1, progress: box('a@example.invalid', 'Flight A'));
+    final chosen = (id: 2, progress: box('b@example.invalid', 'Flight B'));
+    final latest = (
+      id: 2,
+      progress: box('b@example.invalid', 'Flight changed')..failed = true,
+    );
+    final calls = <int?>[];
+    final lateRead = Completer<List<MailAccount>>();
+    var reads = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        home: InboxPage(
+          accounts: [other, chosen],
+          load: () async {
+            reads++;
+            if (reads == 1) return [other, latest];
+            if (reads == 2) return lateRead.future;
+            return [other];
+          },
+          sync: (id) async {
+            calls.add(id);
+            return false;
+          },
+        ),
+      ),
+    );
+    await t.tap(find.byTooltip('筛选账户'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(PopupMenuItem<int>, 'b@example.invalid'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Flight');
+    await t.tap(find.byTooltip('刷新收件箱'));
+    await t.pumpAndSettle();
+    expect(calls, [2]);
+    expect(find.text('Flight changed'), findsOneWidget);
+    expect(find.text('Flight'), findsOneWidget);
+    expect(find.textContaining('显示本机邮件'), findsOneWidget);
+    expect(find.text('Flight A'), findsNothing);
+    syncChanged.value++;
+    syncChanged.value++;
+    await t.pumpAndSettle();
+    lateRead.complete([other, chosen]);
+    await t.pumpAndSettle();
+    expect(find.text('Flight B'), findsNothing);
+    expect(find.text('Flight A'), findsNothing);
+    await t.tap(find.text('该邮箱不可用，查看全部账户'));
+    await t.pumpAndSettle();
+    expect(find.text('Flight A'), findsOneWidget);
+  });
   testWidgets('phone filters accounts and retries draft after failed save', (
     t,
   ) async {

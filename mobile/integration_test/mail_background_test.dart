@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -26,6 +27,129 @@ class _LockedStore implements MemoryStore {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'slow mail cannot block peers, overwrite pause or restore a removed account',
+    (t) async {
+      expect(await mailAccounts(), isEmpty);
+      final ids = <int>[];
+      final release = Completer<void>();
+      final started = Completer<void>();
+      final peerDone = Completer<void>();
+      final seen = <String>[];
+      void observe() {
+        if (!peerDone.isCompleted) peerDone.complete();
+      }
+
+      try {
+        for (final name in ['slow', 'peer', 'bills']) {
+          final id = await connectMail((
+            'test.invalid',
+            name,
+            'test',
+          ), fetch: (p, save) async {});
+          ids.add(id);
+          if (name != 'bills') await setInboxEnabled(id, true);
+        }
+        syncChanged.addListener(observe);
+        final work = syncMail(
+          force: true,
+          background: true,
+          inboxOnly: true,
+          fetch: (p, save) async {
+            seen.add(p.login.$2);
+            if (p.login.$2 == 'slow') {
+              await save();
+              started.complete();
+              await release.future;
+            }
+            p.inbox.refresh([
+              InboxMessage('1:5', 'demo', p.login.$2, 'hello', null),
+            ]);
+          },
+        );
+        const limit = Duration(seconds: 5);
+        await started.future.timeout(limit);
+        await peerDone.future.timeout(limit);
+        syncChanged.removeListener(observe);
+        final mid = await mailAccounts();
+        expect(
+          mid
+              .singleWhere((a) => a.id == ids[1])
+              .progress!
+              .inbox
+              .messages
+              .values
+              .single
+              .subject,
+          'peer',
+        );
+        expect(seen, unorderedEquals(['slow', 'peer']));
+        var duplicates = 0;
+        await syncMail(
+          force: true,
+          id: ids.first,
+          fetch: (_, _) async {
+            duplicates++;
+          },
+        );
+        expect(duplicates, 0);
+        await setMailPaused(ids.first, true);
+        release.complete();
+        expect(await work, isTrue);
+        final paused = (await mailAccounts())
+            .singleWhere((a) => a.id == ids.first)
+            .progress!;
+        expect(paused.paused, isTrue);
+        expect(paused.inbox.messages, isEmpty);
+        await setMailPaused(ids.first, false);
+        var removed = false;
+        await syncMail(
+          force: true,
+          id: ids.first,
+          fetch: (p, save) async {
+            await disconnectMail(ids.first);
+            removed = true;
+            p.cursor = 99;
+            await save();
+          },
+        );
+        expect(removed, isTrue);
+        ids.removeAt(0);
+        expect((await mailAccounts()).map((a) => a.id), unorderedEquals(ids));
+        expect(
+          await syncMail(
+            force: true,
+            id: ids.first,
+            fetch: (_, _) async => throw TimeoutException('offline'),
+          ),
+          isFalse,
+        );
+        final retried = <String>[];
+        expect(
+          await syncMail(
+            fetch: (p, _) async {
+              retried.add(p.login.$2);
+              p.cursor = 42;
+            },
+          ),
+          isTrue,
+        );
+        expect(retried, ['peer']);
+        final recovered = (await mailAccounts())
+            .singleWhere((a) => a.id == ids.first)
+            .progress!;
+        expect(recovered.cursor, 42);
+        expect(recovered.failed, isFalse);
+        expect(recovered.inbox.messages.values.single.subject, 'peer');
+      } finally {
+        syncChanged.removeListener(observe);
+        if (!release.isCompleted) release.complete();
+        for (final id in ids) {
+          await disconnectMail(id);
+        }
+      }
+    },
+  );
   testWidgets('background travel checkpoint, encrypted reopen, undo and revoke', (
     t,
   ) async {
@@ -164,6 +288,46 @@ void main() {
       });
       expect((await read()).railSenders, isEmpty);
       expect(await reopened.read(), isEmpty);
+      final second = await connectMail((
+        'test.invalid',
+        'also@example.invalid',
+        'test',
+      ), fetch: (_, _) async {});
+      try {
+        await setInboxEnabled(second, true);
+        await setTripRule(second, true);
+        await changeTripRule(second, (q) async => q.allow(sender, true));
+        final duplicate = MimeMessage.parseFromText(
+          'From: <$sender>\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<script type="application/ld+json">${html.replaceAll('TEST-AUTO-FLIGHT', 'SHARED-BOOKING')}</script>',
+        );
+        final both = Completer<void>();
+        var arrivals = 0;
+        expect(
+          await syncMail(
+            force: true,
+            background: true,
+            tripStore: reopened,
+            fetch: (p, save) async {
+              p.trips.collect(duplicate, p.login.$2, '3:1', DateTime.now());
+              if (++arrivals == 2) both.complete();
+              await both.future.timeout(const Duration(seconds: 5));
+            },
+          ),
+          isTrue,
+        );
+        expect(await reopened.read(), hasLength(1));
+        final decisions = (await mailAccounts()).map(
+          (a) => a.progress!.trips.rows.values
+              .singleWhere((r) => r.locator == 'SHARED-BOOKING')
+              .decision,
+        );
+        expect(
+          decisions,
+          unorderedEquals([TripDecision.added, TripDecision.review]),
+        );
+      } finally {
+        await disconnectMail(second);
+      }
       await setMailPaused(id, true);
       await expectLater(
         changeTripRule(id, (q) async => q.allow(sender, true)),

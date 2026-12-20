@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:enough_mail/imap.dart';
 
 import 'documents.dart';
@@ -6,11 +8,20 @@ import 'microsoft_access.dart';
 import 'mail_progress.dart';
 import 'statement.dart';
 
+Duration _remaining(Duration limit, Stopwatch clock, Duration? budget) {
+  if (budget == null) return limit;
+  final left = budget - clock.elapsed;
+  if (left <= Duration.zero) throw TimeoutException('邮箱同步超时');
+  return left < limit ? left : limit;
+}
+
 Future<T> _readInbox<T>(
   MailProgress p,
   Future<void> Function() checkpoint,
-  Future<T> Function(ImapClient, Mailbox, Duration) read,
-) async {
+  Future<T> Function(ImapClient, Mailbox, Duration, Stopwatch) read, {
+  Duration? budget,
+}) async {
+  final clock = Stopwatch()..start();
   final (host, user, password) = p.login;
   final microsoft = host == microsoftImapHost;
   if (!microsoft && !mailServers.containsValue(host)) {
@@ -18,21 +29,36 @@ Future<T> _readInbox<T>(
   }
   final client = ImapClient(isLogEnabled: false);
   const timeout = Duration(seconds: 12);
+  Duration remaining() => _remaining(timeout, clock, budget);
   try {
     final access = microsoft
         ? await p.microsoftToken(
             checkpoint,
             now: DateTime.now(),
-            renew: (refresh) =>
-                authorizeMicrosoft(address: user, refresh: refresh),
+            renew: (refresh) {
+              final limit = _remaining(
+                const Duration(seconds: 15),
+                clock,
+                budget,
+              );
+              return authorizeMicrosoft(
+                address: user,
+                refresh: refresh,
+              ).timeout(limit);
+            },
           )
         : null;
-    await client.connectToServer(host, 993, isSecure: true).timeout(timeout);
+    final connectLimit = remaining();
+    await client
+        .connectToServer(host, 993, isSecure: true)
+        .timeout(connectLimit);
+    final loginLimit = remaining();
     if (access == null) {
-      await client.login(user, password).timeout(timeout);
+      await client.login(user, password).timeout(loginLimit);
     } else {
-      await client.authenticateWithOAuth2(user, access).timeout(timeout);
+      await client.authenticateWithOAuth2(user, access).timeout(loginLimit);
     }
+    final examineLimit = remaining();
     final box = await client
         .examineMailbox(
           Mailbox(
@@ -42,8 +68,8 @@ Future<T> _readInbox<T>(
             pathSeparator: '/',
           ),
         )
-        .timeout(timeout);
-    return await read(client, box, timeout);
+        .timeout(examineLimit);
+    return await read(client, box, timeout, clock);
   } finally {
     try {
       await client.disconnect().timeout(const Duration(seconds: 2));
@@ -67,7 +93,7 @@ Future<MimeMessage> fetchMessage(
   return _readInbox(
     p,
     checkpoint,
-    (client, box, timeout) =>
+    (client, box, timeout, _) =>
         readSelectedMessage(client, box, timeout, epoch, uid),
   );
 }
@@ -110,14 +136,22 @@ Future<String> fetchOriginal(
 
 Future<void> fetchIncremental(
   MailProgress p,
-  Future<void> Function() checkpoint,
-) async {
-  final stopwatch = Stopwatch()..start();
+  Future<void> Function() checkpoint, {
+  Duration budget = const Duration(seconds: 16),
+}) async {
   return _readInbox(
     p,
     checkpoint,
-    (client, box, timeout) =>
-        scanSelectedInbox(client, box, timeout, p, checkpoint, stopwatch),
+    (client, box, timeout, clock) => scanSelectedInbox(
+      client,
+      box,
+      timeout,
+      p,
+      checkpoint,
+      clock,
+      budget: budget,
+    ),
+    budget: budget,
   );
 }
 
@@ -127,8 +161,10 @@ Future<void> scanSelectedInbox(
   Duration timeout,
   MailProgress p,
   Future<void> Function() checkpoint,
-  Stopwatch stopwatch,
-) async {
+  Stopwatch stopwatch, {
+  Duration budget = const Duration(seconds: 16),
+}) async {
+  Duration remaining() => _remaining(timeout, stopwatch, budget);
   const criteria = '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (SUBJECT)])';
   final epoch = box.uidValidity!, last = box.uidNext! - 1;
   final fresh = p.validity != epoch;
@@ -139,12 +175,12 @@ Future<void> scanSelectedInbox(
         ? await client.fetchRecentMessages(
             messageCount: 49,
             criteria: criteria,
-            responseTimeout: timeout,
+            responseTimeout: remaining(),
           )
         : await client.uidFetchMessages(
             MessageSequence.fromRange(p.cursor + 1, end),
             criteria,
-            responseTimeout: timeout,
+            responseTimeout: remaining(),
           );
     for (final m in result.messages) {
       headers.add((
@@ -172,12 +208,12 @@ Future<void> scanSelectedInbox(
     end: end,
     headers: headers,
     checkpoint: checkpoint,
-    outOfTime: () => stopwatch.elapsed.inSeconds >= 16,
+    outOfTime: () => stopwatch.elapsed >= budget,
     read: (uid) async {
       final result = await client.uidFetchMessage(
         uid,
         '(UID BODY.PEEK[])',
-        responseTimeout: timeout,
+        responseTimeout: remaining(),
       );
       if (result.messages.isEmpty) return ImportPlan([], ['邮件已移除']);
       final message = result.messages.singleOrNull;
@@ -196,14 +232,18 @@ Future<void> scanSelectedInbox(
     },
   );
   if (end < last) p.more = true;
-  if (p.inbox.enabled && stopwatch.elapsed.inSeconds < 16) {
+  if (p.inbox.enabled && stopwatch.elapsed >= budget) {
+    p.more = true;
+    return;
+  }
+  if (p.inbox.enabled) {
     final entries = <InboxMessage>[];
     if (box.messagesExists > 0) {
       final recent = await client.fetchRecentMessages(
         messageCount: 49,
         criteria:
             '(UID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE)])',
-        responseTimeout: timeout,
+        responseTimeout: remaining(),
       );
       var fetched = 0;
       for (final header in recent.messages.reversed) {
@@ -216,14 +256,14 @@ Future<void> scanSelectedInbox(
               header.size != null &&
               header.size! <= 256 * 1024 &&
               fetched < 5 &&
-              stopwatch.elapsed.inSeconds < 16) {
+              stopwatch.elapsed < budget) {
             fetched++;
             final original =
                 reusable.remove(uid) ??
                 (await client.uidFetchMessage(
                   uid,
                   '(UID BODY.PEEK[])',
-                  responseTimeout: timeout,
+                  responseTimeout: remaining(),
                 )).messages.singleOrNull;
             if (original != null && original.uid == uid) {
               m = InboxMessage.read(epoch, uid, original);

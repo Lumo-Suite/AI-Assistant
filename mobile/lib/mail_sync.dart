@@ -176,26 +176,32 @@ Future<Database> _open() async => openDatabase(
 class _Stale implements Exception {}
 
 class _Snapshot {
-  _Snapshot(this.id, this.rev, this.key, this.progress);
+  _Snapshot(this.id, this.rev, this.key, this.progress, [this.syncStarted]);
+  final int? syncStarted;
   final int id;
   String rev;
   final SecretKey key;
   final MailProgress progress;
 
-  Future<List<int>> seal() async {
+  Future<List<int>> seal({bool syncing = false}) async {
     final box = await _cipher.encrypt(
-      utf8.encode(jsonEncode(progress)),
+      utf8.encode(
+        jsonEncode({
+          ...progress.toJson(),
+          if (syncing) 'syncStarted': DateTime.now().millisecondsSinceEpoch,
+        }),
+      ),
       secretKey: key,
     );
     return box.concatenation();
   }
 
   // Never overwrite a review, disconnection or newer worker's checkpoint.
-  Future<void> save({bool notify = true}) async {
+  Future<void> save({bool notify = true, bool syncing = false}) async {
     final next = const Uuid().v4();
     final count = await (await _open()).update(
       'inbox',
-      {'rev': next, 'data': Uint8List.fromList(await seal())},
+      {'rev': next, 'data': Uint8List.fromList(await seal(syncing: syncing))},
       where: 'id = ? AND rev = ?',
       whereArgs: [id, rev],
     );
@@ -219,11 +225,13 @@ Future<_Snapshot?> _load(int id) async {
     macLength: 16,
   );
   final decoded = await _cipher.decrypt(box, secretKey: key);
+  final data = jsonDecode(utf8.decode(decoded)) as Map<String, dynamic>;
   return _Snapshot(
     id,
     row['rev'] as String,
     key,
-    MailProgress.decode(jsonDecode(utf8.decode(decoded))),
+    MailProgress.decode(data),
+    data['syncStarted'],
   );
 }
 
@@ -459,33 +467,52 @@ Future<bool> syncMail({
   bool force = false,
   int? id,
   bool background = false,
-  MailFetch fetch = fetchIncremental,
+  MailFetch? fetch,
   MemoryStore? tripStore,
+  bool inboxOnly = false,
 }) async {
   final clock = Stopwatch()..start();
+  const budget = Duration(seconds: 16);
   final accounts = await mailAccounts();
   int attempted(MailAccount a) =>
       a.progress?.lastAttempt ?? a.progress?.lastSuccess ?? 0;
   accounts.sort((a, b) => attempted(a).compareTo(attempted(b)));
   var success = true;
-  for (final account in accounts) {
-    if (id != null && id != account.id) continue;
-    if (background && clock.elapsed.inSeconds >= 16) break;
-    try {
-      final snapshot = await _load(account.id);
-      if (snapshot != null &&
-          !await _syncOne(snapshot, force, fetch, tripStore)) {
+  final pending = accounts.where((a) => id == null || a.id == id).iterator;
+  Future<void> worker() async {
+    while (pending.moveNext()) {
+      final account = pending.current;
+      if (background && clock.elapsed >= budget) return;
+      try {
+        final snapshot = await _load(account.id);
+        if (snapshot == null || inboxOnly && !snapshot.progress.inbox.enabled) {
+          continue;
+        }
+        if (background && clock.elapsed >= budget) return;
+        final read =
+            fetch ??
+            (p, save) => fetchIncremental(
+              p,
+              save,
+              budget: background ? budget - clock.elapsed : budget,
+            );
+        if (!await _syncOne(snapshot, force, read, tripStore)) success = false;
+      } on _Stale {
+        // Another worker or an in-app action won the write.
+        continue;
+      } catch (_) {
         success = false;
       }
-    } on _Stale {
-      // Another worker or an in-app action won the write.
-      continue;
-    } catch (_) {
-      success = false;
     }
   }
+
+  await Future.wait([worker(), worker()]);
   return success;
 }
+
+// Mailboxes can fetch concurrently, but each itinerary merge must see the
+// previous merge's reservations before deciding whether to insert an order.
+Future<void> _tripWrites = Future.value();
 
 Future<bool> _syncOne(
   _Snapshot snapshot,
@@ -495,15 +522,24 @@ Future<bool> _syncOne(
 ) async {
   final p = snapshot.progress;
   final now = DateTime.now().millisecondsSinceEpoch;
+  // The encrypted claim spans foreground and background isolates. A crashed
+  // worker loses it after a minute, or immediately on a user edit.
+  final started = snapshot.syncStarted;
+  if (started != null && now >= started && now - started < 60000) return true;
   if (p.paused || p.count >= pendingLimit && !p.inbox.enabled) return true;
   final due =
-      force || p.more || now - (p.lastSuccess ?? 0) >= interval.inMilliseconds;
+      force ||
+      started != null ||
+      p.failed ||
+      p.more ||
+      now - (p.lastSuccess ?? 0) >= interval.inMilliseconds;
   if (!due && !p.trips.retry) return true;
+  Future<void> checkpoint() => snapshot.save(notify: false, syncing: true);
+  if (due) p.lastAttempt = now;
+  await checkpoint();
   if (due) {
-    p.lastAttempt = now;
-    await snapshot.save(notify: false);
     try {
-      await fetch(p, () => snapshot.save(notify: false));
+      await fetch(p, checkpoint);
       p.lastSuccess = DateTime.now().millisecondsSinceEpoch;
       p.failed = false;
     } on _Stale {
@@ -515,11 +551,15 @@ Future<bool> _syncOne(
     }
   }
   if (p.inbox.enabled && p.trips.enabled && !p.paused) {
+    final previous = _tripWrites;
+    final done = Completer<void>();
+    _tripWrites = done.future;
     try {
+      await previous;
       p.trips.retry = true;
       await p.trips.apply(
         tripStore ?? DeviceMemoryStore(name: 'assistant.itinerary.v1'),
-        () => snapshot.save(notify: false),
+        checkpoint,
         DateTime.now(),
       );
       p.trips.retry = false;
@@ -528,6 +568,8 @@ Future<bool> _syncOne(
     } catch (_) {
       await snapshot.save();
       return false;
+    } finally {
+      done.complete();
     }
   }
   await snapshot.save();

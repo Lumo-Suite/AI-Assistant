@@ -100,7 +100,22 @@ void main() {
       expect(p.cursor, 1);
       final reads = commands.where((v) => v.contains('BODY.PEEK[]')).length;
       expect(reads, 1);
+      final selected = await examine();
+      final total = commands.length;
+      await scanSelectedInbox(
+        client,
+        selected,
+        timeout,
+        p,
+        () async {},
+        Stopwatch()..start(),
+        budget: Duration.zero,
+      );
+      expect(commands.length, total);
+      expect(p.more, isTrue);
+      expect(p.inbox.messages.keys, ['45:1']);
       await check();
+      expect(p.more, isFalse);
       expect(
         commands.where((v) => v.contains('BODY.PEEK[]')),
         hasLength(reads),
