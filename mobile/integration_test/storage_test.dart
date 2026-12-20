@@ -12,6 +12,7 @@ import 'package:ai_assistant/ledger_delta.dart';
 import 'package:ai_assistant/meeting.dart';
 import 'package:ai_assistant/personal_storage.dart';
 import 'package:ai_assistant/vault.dart';
+import 'package:ai_assistant/versions_page.dart';
 import 'package:ai_assistant/workflows.dart';
 import 'package:flutter/material.dart'
     show
@@ -691,6 +692,74 @@ void main() {
       expect((await fresh.preview(Agenda.key, old)).target.records, 1);
     },
   );
+  testWidgets('restore log survives trimming, key rotation and reopen', (
+    t,
+  ) async {
+    final api = storage();
+    final agenda = Agenda(api);
+    await agenda.read();
+    await agenda.replace([Entry('Private subject', DateTime(2026, 1, 1))]);
+    await agenda.replace([]);
+    final ids = <int>[];
+    for (var i = 0; i < 101; i++) {
+      final rows = await api.versions(Agenda.key);
+      ids.add(rows.first.id);
+      await api.restore(await api.preview(Agenda.key, rows[1].id));
+    }
+    expect(await api.versions(Agenda.key), hasLength(7));
+    expect(await api.rotateKey(), isTrue);
+    await (await api.open()).close();
+    final fresh = storage();
+    final events = await fresh.restoreHistory(Agenda.key);
+    expect(events, hasLength(100));
+    expect(events.map((e) => e.previous), ids.reversed.take(100));
+    expect(events.first.source, ids[99]);
+    expect(events.first.result, (await fresh.versions(Agenda.key)).first.id);
+    expect(await fresh.restoreHistory(ledgerKey), isEmpty);
+    expect(await fresh.versions('restore-log:${Agenda.key}'), hasLength(100));
+    await t.pumpWidget(
+      MaterialApp(
+        home: VersionsPage(store: fresh, slot: Agenda.key),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('恢复记录'));
+    await t.pumpAndSettle();
+    expect(
+      find.textContaining('恢复前版本 ${ids.last} · 来源版本 ${ids[99]}'),
+      findsOneWidget,
+    );
+    await t.tap(find.byTooltip('关闭恢复记录'));
+    await t.pumpAndSettle();
+    expect(find.text('恢复记录'), findsOneWidget);
+    await t.pumpWidget(const MaterialApp(home: Scaffold()));
+    await t.pumpAndSettle();
+  });
+  testWidgets(
+    'failed restore leaves no audit and a changed head invalidates the plan',
+    (t) async {
+      final api = storage();
+      final agenda = Agenda(api);
+      await agenda.read();
+      await agenda.replace([Entry('old', DateTime(2026, 1, 1))]);
+      await agenda.replace([]);
+      final rows = await api.versions(Agenda.key);
+      final interrupted = storage(fail: true);
+      await interrupted.getString(Agenda.key);
+      final plan = await interrupted.preview(Agenda.key, rows.last.id);
+      await expectLater(interrupted.restore(plan), throwsStateError);
+      expect(await api.restoreHistory(Agenda.key), isEmpty);
+      expect(await api.versions(Agenda.key), rows);
+      final preview = await api.preview(Agenda.key, rows.last.id);
+      await (await api.open()).rawUpdate(
+        'UPDATE chunks SET data=zeroblob(length(data)) WHERE version=?',
+        [rows.first.id],
+      );
+      await expectLater(api.restore(preview), throwsA(anything));
+      expect(await api.restoreHistory(Agenda.key), isEmpty);
+      expect(await api.versions(Agenda.key), rows);
+    },
+  );
   testWidgets('restore creates a new revision and rejects a stale preview', (
     t,
   ) async {
@@ -715,6 +784,10 @@ void main() {
     final next = await api.preview(Agenda.key, versions[1].id);
     await opened.replace([]);
     await expectLater(api.restore(next), throwsFormatException);
+    expect(
+      (await api.restoreHistory(Agenda.key)).single.result,
+      versions.first.id,
+    );
   });
   testWidgets(
     'old agenda interrupted migration, multi-chunk, stale write and bounded history',
@@ -862,6 +935,10 @@ void main() {
     expect(plan.current.balance, 0);
     expect(plan.target.balance, 12345);
     await store.restore(plan);
+    final audit = (await store.restoreHistory(ledgerKey)).single;
+    expect(audit.source, lockId);
+    expect(audit.previous, plan.head);
+    expect(await store.restoreHistory(Agenda.key), isEmpty);
     await db.close();
     final reopened = storage();
     final raw = (await reopened.getString(ledgerKey))!;

@@ -21,6 +21,7 @@ SharedPreferencesAsync Function() personalPreferences =
 
 typedef Summary = ({int records, int balance, int positions});
 typedef SavedVersion = ({int id, DateTime stamp, String action});
+typedef RestoreEvent = ({DateTime stamp, int previous, int source, int result});
 typedef LedgerSchedule = ({
   int id,
   String remote,
@@ -36,9 +37,10 @@ class RestorePlan {
     this.source,
     this.current,
     this.target,
+    this._before,
     this._value,
   );
-  final String slot, _value;
+  final String slot, _before, _value;
   final int head, source;
   final Summary current, target;
 }
@@ -281,12 +283,13 @@ class PersonalStorage extends SharedPreferencesAsync {
     String slot,
     String raw,
     String action,
-    SecretKey key,
-  ) async {
+    SecretKey key, {
+    DateTime? stamp,
+  }) async {
     final before = _managed.contains(slot) ? summaryFor(slot, raw) : null;
     final id = await tx.insert('versions', {
       'slot': slot,
-      'stamp': DateTime.now().millisecondsSinceEpoch,
+      'stamp': (stamp ?? DateTime.now()).millisecondsSinceEpoch,
       'action': action,
     });
     await _writeChunks(tx, slot, id, raw, key);
@@ -470,6 +473,7 @@ class PersonalStorage extends SharedPreferencesAsync {
         id,
         await stats(current),
         await stats(source),
+        current,
         source,
       );
     });
@@ -745,6 +749,38 @@ class PersonalStorage extends SharedPreferencesAsync {
     if (updated != null) _seen[ledgerKey] = updated;
   }
 
+  Future<List<RestoreEvent>> restoreHistory(String slot) async {
+    if (slot != ledgerKey && slot != Agenda.key) {
+      throw const FormatException('不支持该记录类型');
+    }
+    final db = await open();
+    return db.transaction((tx) async {
+      final audit = 'restore-log:$slot';
+      final entries = await tx.query(
+        'versions',
+        columns: ['id'],
+        where: 'slot=?',
+        whereArgs: [audit],
+        orderBy: 'id DESC',
+        limit: 100,
+      );
+      if (entries.isEmpty) return <RestoreEvent>[];
+      final key = await _key(tx);
+      final result = <RestoreEvent>[];
+      for (final entry in entries) {
+        final raw = await _read(tx, audit, entry['id'] as int, key);
+        final data = jsonDecode(raw) as Map<String, dynamic>;
+        result.add((
+          stamp: DateTime.fromMillisecondsSinceEpoch(data['stamp'] as int),
+          previous: data['previous'] as int,
+          source: data['source'] as int,
+          result: data['result'] as int,
+        ));
+      }
+      return result;
+    });
+  }
+
   Future<void> restore(RestorePlan plan) async {
     final db = await open();
     _seen[plan.slot] = await db.transaction((tx) async {
@@ -753,15 +789,37 @@ class PersonalStorage extends SharedPreferencesAsync {
         throw const FormatException('预览已过期，请重新核对');
       }
       final key = await _key(tx);
+      if (await _read(tx, plan.slot, plan.head, key) != plan._before) {
+        throw const FormatException('当前数据已变化，请重新核对');
+      }
       final value = await _read(tx, plan.slot, plan.source, key);
       if (value != plan._value) throw const FormatException('所选版本已变化');
+      final stamp = DateTime.now();
       final next = await _append(
         tx,
         plan.slot,
         value,
         'restore:${plan.source}',
         key,
+        stamp: stamp,
       );
+      if (plan.slot == ledgerKey || plan.slot == Agenda.key) {
+        final audit = 'restore-log:${plan.slot}';
+        await _append(
+          tx,
+          audit,
+          jsonEncode({
+            'stamp': stamp.millisecondsSinceEpoch,
+            'previous': plan.head,
+            'source': plan.source,
+            'result': next,
+          }),
+          'restore-log',
+          key,
+          stamp: stamp,
+        );
+        await _trim(tx, audit, 100);
+      }
       await _trim(tx, plan.slot, 7);
       await beforeCommit?.call();
       return next;

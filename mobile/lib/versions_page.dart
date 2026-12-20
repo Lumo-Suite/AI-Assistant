@@ -34,6 +34,62 @@ class _VersionsPageState extends State<VersionsPage> {
     'family' => '家庭共享入账',
     _ => '恢复自版本 ${action.split(':').last}',
   };
+  Future<void> history() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final events = await widget.store.restoreHistory(widget.slot);
+      if (!mounted) return;
+      setState(() => busy = false);
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (context) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('恢复记录'),
+              trailing: IconButton(
+                tooltip: '关闭恢复记录',
+                icon: const Icon(LucideIcons.x),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ),
+            if (events.isEmpty)
+              const Padding(padding: EdgeInsets.all(24), child: Text('暂无恢复记录'))
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: events.length,
+                  itemBuilder: (context, index) {
+                    final event = events[index];
+                    return ListTile(
+                      title: Text(event.stamp.toString().substring(0, 19)),
+                      subtitle: Text(
+                        '恢复前版本 ${event.previous} · 来源版本 ${event.source}\n恢复后版本 ${event.result}',
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          error = '恢复记录校验失败，请重新打开';
+        });
+      }
+    }
+  }
+
   Future<void> rotate() async {
     final approved = await showDialog<bool>(
       context: context,
@@ -153,6 +209,13 @@ class _VersionsPageState extends State<VersionsPage> {
                   padding: const EdgeInsets.fromLTRB(18, 6, 18, 40),
                   children: [
                     if (busy) const LinearProgressIndicator(),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('恢复记录'),
+                      leading: const Icon(LucideIcons.history),
+                      trailing: const Icon(LucideIcons.chevronRight),
+                      onTap: busy ? null : history,
+                    ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('更换本机存储密钥'),

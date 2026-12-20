@@ -61,6 +61,7 @@ Future<void> main() async {
     final count = stage == 'writing' ? 1 : 2;
     if (actual != (stage == 'writing' ? base : next) ||
         result.single.values.single != 'ok' ||
+        (await api.restoreHistory(ledgerKey)).isNotEmpty ||
         (await api.versions(ledgerKey)).length != count ||
         (await db.query('chunks')).length != count) {
       throw StateError('recovery failed');
@@ -129,8 +130,13 @@ Future<void> main() async {
     await fresh.restore(await fresh.preview(ledgerKey, source.id));
     await (await fresh.open()).close();
     final history = await api.versions(ledgerKey);
+    final audit = (await api.restoreHistory(ledgerKey)).single;
     if (await api.getString(ledgerKey) != base ||
         history.length != 3 ||
+        audit.previous != history[1].id ||
+        audit.source != source.id ||
+        audit.result != history.first.id ||
+        audit.stamp != history.first.stamp ||
         history.first.action != 'restore:${source.id}') {
       throw StateError('restore audit mismatch');
     }
