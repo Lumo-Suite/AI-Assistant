@@ -11,8 +11,27 @@ const mailServers = {
   'iCloud': 'imap.mail.me.com',
   'QQ': 'imap.qq.com',
   '163': 'imap.163.com',
+  '126': 'imap.126.com',
+  '腾讯企业邮箱': 'imap.exmail.qq.com',
+  '阿里邮箱': 'imap.aliyun.com',
   'Yahoo': 'imap.mail.yahoo.com',
 };
+
+String? imapHost(String input) {
+  final host = input.trim().toLowerCase();
+  if (host.length > 253 ||
+      host == microsoftImapHost ||
+      !RegExp(r'\.[a-z]{2,}$').hasMatch(host)) {
+    return null;
+  }
+  final label = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+  return host.split('.').every(label.hasMatch) ? host : null;
+}
+
+bool validMailbox(String address) =>
+    address.length <= 254 &&
+    RegExp(r'^[^<>@\s\x00-\x1f\x7f]+@[^<>@\s\x00-\x1f\x7f]+$')
+        .hasMatch(address);
 
 final billSubject = RegExp(
   '账单|发票|还款|invoice|statement|receipt',
@@ -51,6 +70,10 @@ class MailProgress {
 
   MailLogin _login;
   MailLogin get login => _login;
+  String get accountLabel =>
+      mailServers.containsValue(login.$1) || login.$1 == microsoftImapHost
+      ? login.$2
+      : '${login.$2} · ${login.$1}';
   Future<String> microsoftToken(
     Future<void> Function() checkpoint, {
     required DateTime now,

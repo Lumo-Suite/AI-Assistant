@@ -70,7 +70,43 @@ Future<MailLogin?> mailboxDialog(
   bool background = false,
 }) async {
   const servers = mailServers;
-  String host = servers.values.first, user = '', pass = '';
+  String selected = servers.values.first, custom = '', user = '', pass = '';
+  var passwordVersion = 0;
+  String? target() => selected.isEmpty ? imapHost(custom) : selected;
+  void resetPassword() {
+    pass = '';
+    passwordVersion++;
+  }
+
+  Future<void> submit(BuildContext ctx) async {
+    final host = target();
+    if (host == null || !validMailbox(user) || pass.trim().isEmpty) return;
+    final credentials = (host, user, pass);
+    if (selected.isEmpty) {
+      final approved = await showDialog<bool>(
+        context: ctx,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: const Text('核对 IMAP 服务器'),
+          content: Text('将向 $host（TLS 993）提交 $user 的授权码并只读访问收件箱。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('返回修改'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(dialog, true),
+              icon: const Icon(LucideIcons.check),
+              label: const Text('确认连接'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !ctx.mounted) return;
+    }
+    Navigator.pop(ctx, credentials);
+  }
+
   return showDialog<(String, String, String)>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -83,15 +119,42 @@ Future<MailLogin?> mailboxDialog(
               if (background)
                 const Text('只读访问收件箱，首次检查最近 50 封。授权码和待核对记录加密保存在本机，账本锁定时仍可同步。'),
               DropdownButtonFormField<String>(
-                initialValue: host,
+                decoration: const InputDecoration(labelText: '邮件服务'),
+                initialValue: selected,
+                isExpanded: true,
                 items: [
                   for (final s in servers.entries)
                     DropdownMenuItem(value: s.value, child: Text(s.key)),
+                  const DropdownMenuItem(value: '', child: Text('自定义 IMAP')),
                 ],
                 onChanged: (v) => refresh(() {
-                  host = v!;
+                  if (selected == v) return;
+                  selected = v!;
+                  custom = '';
+                  resetPassword();
                 }),
               ),
+              if (selected.isEmpty)
+                TextField(
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: 'IMAP 主机名',
+                    hintText: 'imap.example.com',
+                    helperText: 'TLS · 993',
+                    errorMaxLines: 2,
+                    errorText: custom.trim().toLowerCase() == microsoftImapHost
+                        ? '请使用 Microsoft 登录'
+                        : custom.isNotEmpty && target() == null
+                        ? '仅填写主机名，不含协议、端口或路径'
+                        : null,
+                  ),
+                  onChanged: (v) => refresh(() {
+                    custom = v;
+                    resetPassword();
+                  }),
+                ),
               const SizedBox(height: 10),
               TextField(
                 onChanged: (s) => refresh(() => user = s.trim()),
@@ -100,6 +163,7 @@ Future<MailLogin?> mailboxDialog(
               ),
               const SizedBox(height: 10),
               TextField(
+                key: ValueKey(passwordVersion),
                 obscureText: true,
                 autocorrect: false,
                 enableSuggestions: false,
@@ -115,9 +179,10 @@ Future<MailLogin?> mailboxDialog(
             child: const Text('取消'),
           ),
           FilledButton.icon(
-            onPressed: !user.contains('@') || pass.isEmpty
+            onPressed:
+                !validMailbox(user) || pass.trim().isEmpty || target() == null
                 ? null
-                : () => Navigator.pop(ctx, (host, user, pass)),
+                : () => submit(ctx),
             icon: const Icon(LucideIcons.mail),
             label: Text(background ? '授权并开启' : '只读检查'),
           ),

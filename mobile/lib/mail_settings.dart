@@ -110,6 +110,7 @@ class _MailSettingsState extends State<MailSettings> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(p.login.$2),
+                Text('${p.login.$1} · TLS 993'),
                 const SizedBox(height: 12),
                 TextField(
                   autofocus: true,
@@ -160,7 +161,7 @@ class _MailSettingsState extends State<MailSettings> {
       builder: (ctx) => AlertDialog(
         title: Text(disconnect ? '移除这个邮箱？' : '清空待核对记录？'),
         content: Text(
-          '${p?.login.$2 ?? "无法读取的账户 #${account.id}"}\n${disconnect ? "移除本机授权并" : ""}清除${p == null ? "全部" : p.count}项待核对记录和提示。已入账明细和邮箱原件保持不变。',
+          '${p?.accountLabel ?? "无法读取的账户 #${account.id}"}\n${disconnect ? "移除本机授权并" : ""}清除${p == null ? "全部" : p.count}项待核对记录和提示。已入账明细和邮箱原件保持不变。',
         ),
         actions: [
           TextButton(
@@ -273,7 +274,7 @@ class _MailSettingsState extends State<MailSettings> {
         title: Text(enabled ? '开启统一收件箱？' : '关闭统一收件箱？'),
         content: Text(
           enabled
-              ? '${p.login.$2} 将只读检查最近 50 封邮件，按批读取小邮件正文，发件人、主题、日期、摘要和草稿将加密保存在本机。'
+              ? '${p.accountLabel} 将只读检查最近 50 封邮件，按批读取小邮件正文，发件人、主题、日期、摘要和草稿将加密保存在本机。'
               : '将清除该邮箱的本机摘要、回复草稿、跟进标记、邮件行程规则与核对历史。已保存的行程、账单队列和邮箱原件保持不变。',
         ),
         actions: [
@@ -302,7 +303,7 @@ class _MailSettingsState extends State<MailSettings> {
         title: Text(enabled ? '提取机票和酒店订单？' : '关闭邮件行程？'),
         content: Text(
           enabled
-              ? '${p.login.$2} 将在同步时检查最近 50 封中的小邮件。结构化订单和发件地址会加密保存在本机，默认逐条核对。'
+              ? '${p.accountLabel} 将在同步时检查最近 50 封中的小邮件。结构化订单和发件地址会加密保存在本机，默认逐条核对。'
               : '将清除该邮箱的行程预览、处理历史和自动加入授权。已保存的行程会保留。',
         ),
         actions: [
@@ -371,6 +372,7 @@ class _MailSettingsState extends State<MailSettings> {
               if (time != null)
                 '上次成功 ${DateTime.fromMillisecondsSinceEpoch(time).toString().substring(0, 16)}',
               if (p.googleOAuth) 'Google 登录',
+              p.login.$1,
             ].join('\n'),
           ),
           value: !p.paused,
@@ -429,7 +431,7 @@ class _MailSettingsState extends State<MailSettings> {
                     ? null
                     : () => Navigator.pop<MailReview>(context, (
                         id: id,
-                        address: p.login.$2,
+                        address: p.accountLabel,
                         plan: p.plan,
                       )),
                 icon: const Icon(LucideIcons.listChecks),

@@ -128,7 +128,7 @@ class _InboxPageState extends State<InboxPage> {
             scrollable: true,
             content: SelectableText(
               [
-                '原收件账号 · ${a.progress!.login.$2}',
+                '原收件账号 · ${a.progress!.accountLabel}',
                 if (target.from != target.to) '回复地址与发件人不同 · ${target.from}',
                 '收件人 · ${target.to}',
                 uri.queryParameters['subject']!,
@@ -194,7 +194,7 @@ class _InboxPageState extends State<InboxPage> {
               children: [
                 Text(m.subject, style: Theme.of(ctx).textTheme.titleMedium),
                 SelectableText(m.sender),
-                Text('收件 · ${a.progress!.login.$2}'),
+                Text('收件 · ${a.progress!.accountLabel}'),
                 const Divider(),
                 SelectableText(m.preview.isEmpty ? '暂无正文摘要' : m.preview),
                 Align(
@@ -483,7 +483,20 @@ class _InboxPageState extends State<InboxPage> {
             itemBuilder: (_) => [
               const PopupMenuItem(value: 0, child: Text('全部账户')),
               for (final a in accounts)
-                PopupMenuItem(value: a.id, child: Text(a.progress!.login.$2)),
+                PopupMenuItem(
+                  value: a.id,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(a.progress!.login.$2),
+                      Text(
+                        a.progress!.login.$1,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
             ],
             icon: const Icon(LucideIcons.users),
           ),
@@ -535,10 +548,11 @@ class _InboxPageState extends State<InboxPage> {
                           ],
                         ),
                       ),
-                      if (selected != null) Text(selected.progress!.login.$2),
+                      if (selected != null)
+                        Text(selected.progress!.accountLabel),
                       if (readFailed) const Text('读取失败，正在显示上次的邮件'),
                       for (final a in failures)
-                        Text('${a.progress!.login.$2} · 同步失败，显示本机邮件'),
+                        Text('${a.progress!.accountLabel} · 同步失败，显示本机邮件'),
                       if (unavailable)
                         TextButton.icon(
                           onPressed: () => setState(() => account = 0),
@@ -584,7 +598,7 @@ class _InboxPageState extends State<InboxPage> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       Text(
-                        a.progress!.login.$2,
+                        a.progress!.accountLabel,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],

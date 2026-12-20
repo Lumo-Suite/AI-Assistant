@@ -20,14 +20,15 @@ Future<T> _readInbox<T>(
   Future<void> Function() checkpoint,
   Future<T> Function(ImapClient, Mailbox, Duration, Stopwatch) read, {
   Duration? budget,
+  ImapClient? transport,
 }) async {
   final clock = Stopwatch()..start();
   final (host, user, password) = p.login;
   final microsoft = host == microsoftImapHost;
-  if (!microsoft && !mailServers.containsValue(host)) {
-    throw const FormatException();
+  if ((!microsoft && imapHost(host) != host) || !validMailbox(user)) {
+    throw const FormatException('请检查邮箱地址和 IMAP 主机名');
   }
-  final client = ImapClient(isLogEnabled: false);
+  final client = transport ?? ImapClient(isLogEnabled: false);
   const timeout = Duration(seconds: 12);
   Duration remaining() => _remaining(timeout, clock, budget);
   try {
@@ -143,6 +144,7 @@ Future<void> fetchIncremental(
   MailProgress p,
   Future<void> Function() checkpoint, {
   Duration budget = const Duration(seconds: 16),
+  ImapClient? transport,
 }) async {
   return _readInbox(
     p,
@@ -157,6 +159,7 @@ Future<void> fetchIncremental(
       budget: budget,
     ),
     budget: budget,
+    transport: transport,
   );
 }
 
@@ -295,9 +298,13 @@ Future<void> scanSelectedInbox(
 Future<ImportPlan> scanMailbox(
   String host,
   String address,
-  String password,
-) async {
-  final client = ImapClient(isLogEnabled: false);
+  String password, {
+  ImapClient? transport,
+}) async {
+  if (imapHost(host) != host || !validMailbox(address)) {
+    throw const FormatException('请检查邮箱地址和 IMAP 主机名');
+  }
+  final client = transport ?? ImapClient(isLogEnabled: false);
   final plans = <ImportPlan>[], errors = <String>[];
   try {
     await client
