@@ -16,6 +16,8 @@ import {
   CalendarDays,
   AlarmClockPlus,
   MessagesSquare,
+  Globe,
+  CircleStop,
 } from "lucide-react";
 import {
   call,
@@ -157,6 +159,19 @@ export function Settings({ state }: { state: State }) {
   const p = state.prefs;
   return (
     <>
+      <div className="line">
+        <h2 className="grow">本机网页管理</h2>
+        {state.mailAdminOpen && (
+          <button onClick={() => call("closeMailAdmin")}>
+            <CircleStop />
+            结束管理
+          </button>
+        )}
+        <button onClick={() => call("mailAdmin")}>
+          <Globe />
+          {state.mailAdminOpen ? "重新打开" : "在浏览器管理邮箱"}
+        </button>
+      </div>
       <div className="line">
         <h2 className="grow">模型服务</h2>
         <ModelEditor />

@@ -1,4 +1,5 @@
 import { ImapFlow } from "imapflow";
+import { randomUUID } from "node:crypto";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import { mailAction } from "./organizer.mjs";
@@ -28,6 +29,41 @@ export function normalizeAccount(data) {
     throw Error("请检查 IMAP 地址和邮箱");
   return { provider: data.provider, host, address };
 }
+export async function saveAccount(
+  db,
+  storage,
+  data,
+  { verify = connect, valid = () => true } = {},
+) {
+  const account = normalizeAccount(data);
+  if (
+    typeof data.password !== "string" ||
+    !data.password.trim() ||
+    !storage.isEncryptionAvailable()
+  )
+    throw Error("请检查邮箱授权码和系统钥匙串");
+  const find = () =>
+    db
+      .list("account")
+      .find((x) => x.address === account.address && x.host === account.host);
+  const existing = find();
+  await verify(account, data.password, () => true);
+  const current = find();
+  if (
+    !valid() ||
+    existing?.id !== current?.id ||
+    existing?.revision !== current?.revision ||
+    existing?.secret !== current?.secret
+  )
+    throw Error("邮箱状态已变化，请刷新后重试");
+  db.put("account", {
+    ...existing,
+    ...account,
+    revision: randomUUID(),
+    secret: storage.encryptString(data.password).toString("base64"),
+  });
+}
+
 export async function connect(account, secret, run) {
   const client = new ImapFlow({
     host: account.host,

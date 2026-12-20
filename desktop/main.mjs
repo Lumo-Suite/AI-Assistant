@@ -23,7 +23,8 @@ import { randomUUID } from "node:crypto";
 import { openStore, readDocument } from "./store.mjs";
 import { taskTools, toolCatalog } from "./tools.mjs";
 import { promisify } from "node:util";
-import { connect, normalizeAccount, providers, inboxAction } from "./inbox.mjs";
+import { saveAccount, providers, inboxAction } from "./inbox.mjs";
+import { openMailAdmin } from "./mail-admin.mjs";
 import { hotelPage, saveVacation } from "./vacation.mjs";
 import { cityOptions, saveTrip, ticketPage, buildBrief } from "./organizer.mjs";
 import { addresses, startRemote } from "./remote.mjs";
@@ -42,6 +43,8 @@ function start() {
   mkdirSync(home, { recursive: true });
   mkdirSync(join(home, "skills"), { recursive: true });
   const db = openStore(home);
+  let mailAdmin,
+    openingAdmin = false;
   let remote,
     starting = false;
   let main,
@@ -411,23 +414,27 @@ function start() {
       case "archiveText":
         db.index(data.title, data.text);
         break;
-      case "account": {
-        const account = normalizeAccount(data);
-        if (!data.password || !safeStorage.isEncryptionAvailable())
-          throw Error("请检查邮箱授权码和系统钥匙串");
-        await connect(account, data.password, () => true);
-        const existing = db
-          .list("account")
-          .find(
-            (x) => x.address === account.address && x.host === account.host,
-          );
-        db.put("account", {
-          ...existing,
-          ...account,
-          secret: safeStorage.encryptString(data.password).toString("base64"),
-        });
+      case "mailAdmin": {
+        if (openingAdmin) return;
+        openingAdmin = true;
+        try {
+          mailAdmin?.close();
+          mailAdmin = await openMailAdmin({ db, storage: safeStorage, emit });
+          await shell.openExternal(mailAdmin.url);
+        } catch {
+          mailAdmin?.close();
+          throw Error("无法打开本机邮箱管理页");
+        } finally {
+          openingAdmin = false;
+        }
         break;
       }
+      case "closeMailAdmin":
+        mailAdmin?.close();
+        break;
+      case "account":
+        await saveAccount(db, safeStorage, data);
+        break;
       case "deadline":
         db.setDeadline(data);
         break;
@@ -703,6 +710,7 @@ function start() {
           trip: db.list("trip").sort((a, b) => a.time - b.time),
           report: db.get("latest-report"),
           providers: Object.keys(providers),
+          mailAdminOpen: !!mailAdmin?.active(),
           cities: cityOptions,
           accounts: db
             .list("account")
@@ -934,6 +942,7 @@ function start() {
   app.on("activate", show);
   app.on("before-quit", () => {
     quitting = true;
+    mailAdmin?.close();
     remote?.close({ preserve: true });
     active?.controller.abort("已暂停");
     recording?.kill();

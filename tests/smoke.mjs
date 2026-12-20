@@ -137,6 +137,26 @@ try {
   }
   const navigate = async (name) =>
     page.locator("nav").getByText(name, { exact: true }).click();
+  await navigate("设置");
+  await current.app.evaluate(({ shell }) => {
+    const open = shell.openExternal;
+    shell.openExternal = async (url) => {
+      if (new URL(url).hostname !== "127.0.0.1")
+        throw Error("Expected loopback");
+      globalThis.mailAdminOrigin = new URL(url).origin;
+      shell.openExternal = open;
+    };
+  });
+  await page.getByText("在浏览器管理邮箱").click();
+  await page.getByText("结束管理").waitFor();
+  const mailOrigin = await current.app.evaluate(
+    () => globalThis.mailAdminOrigin,
+  );
+  assert.match(await (await fetch(mailOrigin)).text(), /邮箱管理/);
+  await page.getByText("结束管理").click();
+  await page.getByText("在浏览器管理邮箱").waitFor();
+  await assert.rejects(fetch(mailOrigin));
+  await navigate("今日");
   if (process.env.ASSISTANT_SMOKE_GITHUB === "1") {
     const root = mkdtempSync(join(profile, "github-"));
     const repo = "Lumo-Suite/AI-Assistant";

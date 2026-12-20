@@ -76,6 +76,7 @@ export type Vacation = {
   activities: { title: string; day: string; clock: string; cost: number }[];
 };
 export type State = {
+  mailAdminOpen: boolean;
   vacation: Vacation[];
   accounts: { id: string; address: string; provider: string }[];
   providers: string[];
