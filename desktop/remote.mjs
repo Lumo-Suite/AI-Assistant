@@ -634,6 +634,8 @@ export async function startRemote({
     start,
     snapshot: () => ({
       ...state,
+      running: Boolean(controller),
+      jobType: activeJob?.type ?? null,
       deferred,
       recoveryError,
       edits: edits.map(({ id, path, kind, before, taskId }) => ({

@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { chromium } from "playwright-core";
 import { openStore } from "../desktop/store.mjs";
 import { openMailAdmin } from "../desktop/mail-admin.mjs";
+import { setup, pairable } from "./remote-fixture.mjs";
+import { randomUUID } from "node:crypto";
 
 const dir = mkdtempSync(join(tmpdir(), "assistant-mail-"));
 const db = openStore(dir);
@@ -31,8 +33,16 @@ let changes = 0,
 const waiting = new Promise((resolve) => {
   started = resolve;
 });
+const cleanup = [];
+const context = { after: (fn) => cleanup.unshift(fn) };
+let remote;
 const admin = await openMailAdmin({
   db,
+  getRemote: () => remote,
+  stopRemote: () => {
+    remote.close();
+    remote = null;
+  },
   savePreferences: (data) => db.put("prefs", { id: "prefs", ...data }),
   storage: {
     decryptString: (value) => value.toString().slice("fixture-".length),
@@ -179,6 +189,89 @@ try {
   await row.getByTitle("删除模型").click();
   await page.getByText("模型配置已删除").waitFor();
   assert.equal(db.list("model").length, 1);
+  const project = setup(context);
+  const calls = [];
+  const a = await pairable(context, project, calls);
+  remote = a.remote;
+  await a.pair();
+  const firstJob = { id: randomUUID(), text: "sensitive task" };
+  const queued = { id: randomUUID(), text: "private queued", enqueue: true };
+  for (const job of [firstJob, queued])
+    assert.equal((await a.post("start", job))[0], 200);
+  const status = page.waitForResponse(async (response) => {
+    if (!response.url().endsWith("/mail")) return false;
+    return response.request().postDataJSON().op === "remoteStatus";
+  });
+  await button("远程工作").click();
+  assert.doesNotMatch(
+    await (await status).text(),
+    /private diff|sensitive task|private queued|fingerprint|"qr"/,
+  );
+  await page.getByText("排队 1 项 · 待恢复 0 项").waitFor();
+  for (const width of [1200, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      width,
+    );
+    if (process.env.MAIL_QA_IMAGES)
+      await page.screenshot({
+        path: join(process.env.MAIL_QA_IMAGES, "remote" + width + ".png"),
+        fullPage: true,
+      });
+  }
+  approve();
+  await button("取消排队").click();
+  await page.getByText("排队 0 项 · 待恢复 0 项").waitFor();
+  assert.deepEqual(
+    project
+      .journal()
+      .load()
+      .map((j) => j.taskId),
+    [firstJob.id],
+  );
+  approve();
+  await button("取消任务").click();
+  await page.getByTitle("刷新远程状态").click();
+  await page.getByText("当前状态 · 已取消").waitFor();
+  assert.deepEqual(calls, ["sensitive task"]);
+  remote.close();
+  const b = await pairable(context, project, calls);
+  await b.pair();
+  remote = b.remote;
+  approve();
+  await button("关闭远程工作").click();
+  await page.getByText(/连接或任务已变化/).waitFor();
+  assert.equal(remote, b.remote);
+  assert.equal(
+    (await b.post("start", { id: randomUUID(), text: "private new task" }))[0],
+    200,
+  );
+  await page.getByTitle("刷新远程状态").click();
+  await page.getByText("当前状态 · 等待审批").waitFor();
+  const promoted = {
+    id: randomUUID(),
+    text: "private promoted",
+    enqueue: true,
+  };
+  assert.equal((await b.post("start", promoted))[0], 200);
+  await page.getByTitle("刷新远程状态").click();
+  await page.getByText("排队 1 项 · 待恢复 0 项").waitFor();
+  page.once("dialog", async (dialog) => {
+    remote.cancel(remote.snapshot().taskId);
+    await new Promise((resolve) => setImmediate(resolve));
+    await dialog.accept();
+  });
+  await button("取消排队").click();
+  await page.getByText(/连接或任务已变化/).waitFor();
+  assert.equal(remote.snapshot().taskId, promoted.id);
+  assert.equal(remote.snapshot().status, "等待审批");
+  assert.equal(project.journal().load()[0].taskId, promoted.id);
+  approve();
+  await button("关闭远程工作").click();
+  await page.getByText("远程工作未开启").waitFor();
+  assert.equal(remote, null);
+  assert.deepEqual(project.journal().load(), []);
   await button("邮箱管理").click();
   await add("delayed");
   await waiting;
@@ -203,9 +296,10 @@ try {
   await browser.close();
   assert.equal(db.list("account").length, 0);
   assert.deepEqual(errors, []);
-  console.log("Browser mail and model workflows passed");
+  console.log("Browser mailbox, model and remote project workflows passed");
 } finally {
   service.close();
+  for (const fn of cleanup) fn();
   release?.();
   admin.close();
   await browser.close();

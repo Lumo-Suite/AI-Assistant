@@ -147,14 +147,14 @@ try {
       shell.openExternal = open;
     };
   });
-  await page.getByText("在浏览器管理邮箱").click();
+  await page.getByText("打开本机管理页").click();
   await page.getByText("结束管理").waitFor();
   const mailOrigin = await current.app.evaluate(
     () => globalThis.mailAdminOrigin,
   );
   assert.match(await (await fetch(mailOrigin)).text(), /邮箱管理/);
   await page.getByText("结束管理").click();
-  await page.getByText("在浏览器管理邮箱").waitFor();
+  await page.getByText("打开本机管理页").waitFor();
   await assert.rejects(fetch(mailOrigin));
   await navigate("今日");
   if (process.env.ASSISTANT_SMOKE_GITHUB === "1") {

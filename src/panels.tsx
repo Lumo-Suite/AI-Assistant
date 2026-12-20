@@ -169,7 +169,7 @@ export function Settings({ state }: { state: State }) {
         )}
         <button onClick={() => call("mailAdmin")}>
           <Globe />
-          {state.mailAdminOpen ? "重新打开" : "在浏览器管理邮箱和模型"}
+          {state.mailAdminOpen ? "重新打开" : "打开本机管理页"}
         </button>
       </div>
       <div className="line">

@@ -164,9 +164,22 @@ button.primary:hover {
 }
 nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 22px;
   border-bottom: 1px solid #dfe4df;
+}
+.remote .heading {
+  margin-top: 20px;
+}
+@media (max-width: 420px) {
+  nav {
+    gap: 0;
+  }
+  nav button {
+    padding: 10px 4px;
+    gap: 4px;
+  }
 }
 nav button {
   border-radius: 0;

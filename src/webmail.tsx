@@ -17,6 +17,9 @@ import {
   Plug,
   Save,
   X,
+  Laptop,
+  CircleStop,
+  Unplug,
 } from "lucide-react";
 import "./webmail.css";
 
@@ -41,6 +44,21 @@ type State = {
   models: Model[];
   activeModel: string | null;
 };
+type RemoteJob = { taskId: string; type: string; created: number };
+type Remote = {
+  connection: string;
+  project: string;
+  device: string;
+  expires: number;
+  status: string;
+  taskId: string | null;
+  type: string | null;
+  steps: number;
+  recovery: number;
+  recoveryError: boolean;
+  queue: RemoteJob[];
+  recent: { taskId: string; type: string; status: string; ended: number }[];
+};
 const modelStatus: Record<string, string> = {
   modelSave: "模型配置已保存",
   modelSelect: "已切换默认模型",
@@ -55,7 +73,8 @@ function Page() {
   const [closed, close] = useState(false);
   const [busy, wait] = useState(false);
   const [editing, edit] = useState<Account>();
-  const [models, switchView] = useState(false);
+  const [view, switchView] = useState("邮箱管理");
+  const [remote, updateRemote] = useState<Remote | null>();
   const [profile, select] = useState<Model>();
   const [message, show] = useState("");
   const [error, warn] = useState("");
@@ -63,6 +82,7 @@ function Page() {
     ended = true;
     ticket = session = "";
     set(undefined);
+    updateRemote(undefined);
     edit(undefined);
     select(undefined);
     close(true);
@@ -90,6 +110,13 @@ function Page() {
       if (response.status === 403) return finish();
       const result = await response.json();
       if (ended) return;
+      if ("remote" in result) {
+        updateRemote(result.remote);
+        if (!response.ok) warn(result.error);
+        else if (op === "remoteCancel") show("已提交取消请求");
+        else if (op === "remoteStop") show("远程工作已关闭");
+        return;
+      }
       if (!response.ok) return warn(result.error);
       if (op === "open") session = result.session;
       if (op === "modelTest") return show("连接成功");
@@ -149,6 +176,11 @@ function Page() {
       window.removeEventListener("focus", check);
     };
   }, [state]);
+  useEffect(() => {
+    if (view !== "远程工作" || !state || busy) return;
+    const timer = setTimeout(() => void send("remoteStatus"), 5000);
+    return () => clearTimeout(timer);
+  }, [view, state, busy]);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -192,26 +224,42 @@ function Page() {
               </small>
             </div>
             <nav aria-label="管理项目">
-              {[false, true].map((value) => (
+              {["邮箱管理", "模型服务", "远程工作"].map((value) => (
                 <button
                   key={String(value)}
-                  aria-pressed={models === value}
+                  aria-pressed={view === value}
                   disabled={busy}
                   onClick={() => {
-                    if (value === models) return;
+                    if (value === view) return;
                     switchView(value);
                     edit(undefined);
                     select(undefined);
                     warn("");
                     show("");
+                    updateRemote(undefined);
+                    if (value === "远程工作") void send("remoteStatus");
                   }}
                 >
-                  {value ? <Cpu /> : <Mail />}
-                  {value ? "模型服务" : "邮箱管理"}
+                  {value === "邮箱管理" ? (
+                    <Mail />
+                  ) : value === "模型服务" ? (
+                    <Cpu />
+                  ) : (
+                    <Laptop />
+                  )}
+                  {value}
                 </button>
               ))}
             </nav>
-            {models ? (
+            {view === "远程工作" ? (
+              <RemotePanel
+                remote={remote}
+                busy={busy}
+                message={message}
+                error={error}
+                send={send}
+              />
+            ) : view === "模型服务" ? (
               <div className="layout">
                 <section>
                   <div className="bar heading">
@@ -456,6 +504,155 @@ function Page() {
         )}
       </main>
     </>
+  );
+}
+function RemotePanel({
+  remote: r,
+  busy,
+  message,
+  error,
+  send,
+}: {
+  remote?: Remote | null;
+  busy: boolean;
+  message: string;
+  error: string;
+  send: (op: string, fields?: object) => Promise<void>;
+}) {
+  const label = (type: string | null) =>
+    ({
+      verify: "项目测试",
+      build: "项目构建",
+      table: "网页表格",
+      start: "项目任务",
+    })[type ?? ""] ?? "任务";
+  const time = (stamp: number) => new Date(stamp).toLocaleTimeString("zh-CN");
+  function cancel(taskId: string, queued: boolean) {
+    if (
+      !r ||
+      !confirm(
+        "取消" +
+          (queued ? "排队任务" : "运行中任务") +
+          " " +
+          taskId.slice(0, 8) +
+          "？已完成的改动会保留。",
+      )
+    )
+      return;
+    void send("remoteCancel", {
+      connection: r.connection,
+      device: r.device,
+      taskId,
+      queued,
+    });
+  }
+  return (
+    <section className="remote">
+      <div className="bar heading">
+        <h2>本机远程工作</h2>
+        <button
+          title="刷新远程状态"
+          disabled={busy}
+          onClick={() => send("remoteStatus")}
+        >
+          <RefreshCw />
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
+      {!r ? (
+        <div className="empty">
+          <Laptop />
+          {r === null ? "远程工作未开启" : "正在读取连接"}
+        </div>
+      ) : (
+        <>
+          <div className="row">
+            <Laptop />
+            <div className="identity">
+              <b>{r.project}</b>
+              <small>
+                {r.device
+                  ? "已配对 · " + r.device
+                  : r.expires > Date.now()
+                    ? "等待配对 · " + time(r.expires) + " 到期"
+                    : "配对已过期"}
+              </small>
+            </div>
+            <button
+              disabled={busy}
+              onClick={() => {
+                if (
+                  confirm(
+                    "关闭 " +
+                      r.project +
+                      " 的远程工作？将断开连接并取消当前任务及 " +
+                      r.queue.length +
+                      " 项排队任务。已写入的文件会保留，本次撤销记录将清空。",
+                  )
+                )
+                  void send("remoteStop", {
+                    connection: r.connection,
+                    device: r.device,
+                    taskId: r.taskId,
+                    queue: r.queue.map((j) => j.taskId),
+                  });
+              }}
+            >
+              <Unplug />
+              关闭远程工作
+            </button>
+          </div>
+          {r.recoveryError && (
+            <p role="alert">恢复记录保存失败，请在桌面端核对</p>
+          )}
+          <h2 className="heading">当前状态 · {r.status}</h2>
+          {r.taskId && (
+            <div className="row">
+              <div className="identity">
+                <b>
+                  {label(r.type)} · {r.taskId.slice(0, 8)}
+                </b>
+                <small>已记录 {r.steps} 步</small>
+              </div>
+              <button disabled={busy} onClick={() => cancel(r.taskId!, false)}>
+                <CircleStop />
+                取消任务
+              </button>
+            </div>
+          )}
+          <h2 className="heading">
+            排队 {r.queue.length} 项 · 待恢复 {r.recovery} 项
+          </h2>
+          {r.queue.map((job, i) => (
+            <div className="row" key={job.taskId}>
+              <div className="identity">
+                <b>
+                  {i + 1}. {label(job.type)} · {job.taskId.slice(0, 8)}
+                </b>
+                <small>{time(job.created)}</small>
+              </div>
+              <button disabled={busy} onClick={() => cancel(job.taskId, true)}>
+                <CircleStop />
+                取消排队
+              </button>
+            </div>
+          ))}
+          {r.recent.length > 0 && <h2 className="heading">最近结果</h2>}
+          {r.recent.map((job) => (
+            <div className="row" key={job.taskId}>
+              <div className="identity">
+                <b>
+                  {label(job.type)} · {job.taskId.slice(0, 8)}
+                </b>
+                <small>{time(job.ended)}</small>
+              </div>
+              <span>{job.status}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </section>
   );
 }
 function ModelForm({

@@ -411,6 +411,12 @@ function start() {
             storage: safeStorage,
             emit,
             savePreferences,
+            getRemote: () => remote,
+            stopRemote: () => {
+              remote?.close();
+              remote = null;
+              emit({ type: "remote" });
+            },
           });
           await shell.openExternal(mailAdmin.url);
         } catch {

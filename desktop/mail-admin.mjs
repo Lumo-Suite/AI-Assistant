@@ -14,7 +14,40 @@ export async function openMailAdmin({
   emit,
   verify,
   savePreferences,
+  getRemote = () => null,
+  stopRemote,
 }) {
+  const connections = new WeakMap();
+  function remoteSummary() {
+    const remote = getRemote();
+    if (!remote) return null;
+    if (!connections.has(remote)) connections.set(remote, token());
+    const row = remote.snapshot();
+    // Keep private prompts, pairing QR, source code and results on the desktop.
+    return {
+      connection: connections.get(remote),
+      project: row.project,
+      device: row.device,
+      expires: row.expires,
+      status: row.status,
+      taskId: row.running ? row.taskId : null,
+      type: row.jobType,
+      steps: row.steps.length,
+      recovery: row.deferred.length,
+      recoveryError: Boolean(row.recoveryError),
+      queue: row.queue.map(({ taskId, type, created }) => ({
+        taskId,
+        type,
+        created,
+      })),
+      recent: row.recent.map(({ taskId, type, status, ended }) => ({
+        taskId,
+        type,
+        status,
+        ended,
+      })),
+    };
+  }
   const stop = new AbortController();
   const current = () => {
     const models = db.list("model");
@@ -103,6 +136,45 @@ export async function openMailAdmin({
       if (!session || req.headers.authorization !== "Bearer " + session)
         return deny();
       if (data.op === "ping") return reply(200, {});
+      if (data.op === "remoteStatus")
+        return reply(200, { remote: remoteSummary() });
+      if (data.op === "remoteCancel" || data.op === "remoteStop") {
+        const view = remoteSummary();
+        const conflict = () =>
+          reply(409, { error: "连接或任务已变化，请核对后重试", remote: view });
+        if (
+          !view ||
+          view.connection !== data.connection ||
+          view.device !== data.device
+        )
+          return conflict();
+        try {
+          if (data.op === "remoteStop") {
+            if (
+              data.taskId !== view.taskId ||
+              JSON.stringify(data.queue) !==
+                JSON.stringify(view.queue.map((j) => j.taskId))
+            )
+              return conflict();
+            stopRemote();
+          } else {
+            if (
+              typeof data.taskId !== "string" ||
+              !(data.queued === true
+                ? view.queue.some((j) => j.taskId === data.taskId)
+                : view.taskId === data.taskId)
+            )
+              return conflict();
+            getRemote().cancel(data.taskId);
+          }
+          return reply(200, { remote: remoteSummary() });
+        } catch {
+          return reply(409, {
+            error: "操作未完成，请在桌面端核对恢复记录",
+            remote: remoteSummary(),
+          });
+        }
+      }
       if (data.op === "close") {
         res.once("finish", close);
         return reply(200, {});
