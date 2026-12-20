@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'ledger_data.dart';
 import 'ledger_delta.dart';
+import 'ledger_comparison.dart';
 import 'lan_buttons_stub.dart' if (dart.library.io) 'lan_buttons.dart';
 import 'personal_storage.dart';
 import 'mail_sync.dart' show scheduleLedger, supportsMailSync;
@@ -451,7 +452,8 @@ class DeltaPage extends StatefulWidget {
 class _DeltaPageState extends State<DeltaPage> {
   late final choices = <String, bool>{
     for (final row in widget.review.rows)
-      if (!row.conflict && row.remote != null) row.name: true,
+      if (!row.needsDecision && !widget.review.moved.contains(row.name))
+        row.name: true,
   };
   String? error;
   void apply() {
@@ -499,11 +501,16 @@ class _DeltaPageState extends State<DeltaPage> {
                     separatorBuilder: (_, _) => const Divider(height: 28),
                     itemBuilder: (_, i) {
                       final row = rows[i];
+                      final moved = widget.review.moved.contains(row.name);
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            '${row.label} · ${row.conflict
+                            '${row.label} · ${moved
+                                ? row.remote == null
+                                      ? "转入关联账户"
+                                      : "转为独立流水"
+                                : row.conflict
                                 ? "冲突"
                                 : row.remote == null
                                 ? "删除"
@@ -512,47 +519,65 @@ class _DeltaPageState extends State<DeltaPage> {
                                 : "变更"}',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
+                          if (row.evidenceChanges.isNotEmpty)
+                            Text(
+                              row.evidenceChanges.join(' · '),
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
                           Text('本机 · ${row.describe(row.local)}'),
                           Text('对方 · ${row.describe(row.remote)}'),
-                          if (row.name == 'accounts')
-                            ExpansionTile(
-                              title: const Text('关联明细'),
-                              tilePadding: EdgeInsets.zero,
-                              children: [
-                                SelectableText(
-                                  const JsonEncoder.withIndent('  ').convert({
-                                    '本机': row.local,
-                                    '对方': row.remote,
-                                  }),
+                          if (row.name == 'accounts') ...[
+                            LedgerComparison(row: row),
+                            if (widget.review.moved.isNotEmpty)
+                              Text(
+                                '含 ${widget.review.moved.length} 笔流水关联变更，整组采用同一版本',
+                              ),
+                          ],
+                          if (moved && row.conflict)
+                            Text(
+                              '流水金额或内容冲突',
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          if (moved)
+                            const Text('随账户及关联资料一起确认')
+                          else ...[
+                            const SizedBox(height: 8),
+                            SegmentedButton<bool>(
+                              emptySelectionAllowed: true,
+                              showSelectedIcon: false,
+                              segments: [
+                                const ButtonSegment(
+                                  value: false,
+                                  label: Text('保留本机'),
+                                ),
+                                ButtonSegment(
+                                  value: true,
+                                  label: Text(
+                                    row.remote == null ? '接受删除' : '采用对方',
+                                  ),
                                 ),
                               ],
+                              selected: {?choices[row.name]},
+                              onSelectionChanged: (v) => setState(() {
+                                error = null;
+                                for (final key in [
+                                  row.name,
+                                  if (row.name == 'accounts')
+                                    ...widget.review.moved,
+                                ]) {
+                                  if (v.isEmpty) {
+                                    choices.remove(key);
+                                  } else {
+                                    choices[key] = v.single;
+                                  }
+                                }
+                              }),
                             ),
-                          const SizedBox(height: 8),
-                          SegmentedButton<bool>(
-                            emptySelectionAllowed: true,
-                            showSelectedIcon: false,
-                            segments: [
-                              const ButtonSegment(
-                                value: false,
-                                label: Text('保留本机'),
-                              ),
-                              ButtonSegment(
-                                value: true,
-                                label: Text(
-                                  row.remote == null ? '接受删除' : '采用对方',
-                                ),
-                              ),
-                            ],
-                            selected: {?choices[row.name]},
-                            onSelectionChanged: (v) => setState(() {
-                              error = null;
-                              if (v.isEmpty) {
-                                choices.remove(row.name);
-                              } else {
-                                choices[row.name] = v.single;
-                              }
-                            }),
-                          ),
+                          ],
                         ],
                       );
                     },

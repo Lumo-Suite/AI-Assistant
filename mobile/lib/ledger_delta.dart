@@ -198,6 +198,14 @@ class Channel {
         rows.add(DeltaRow(name, here[name], e.value, current != hashes[name]));
       }
     }
+    // Account data travels as a complete group. Validate incoming records
+    // before the preview reads them, then validate the selected mix on merge.
+    if (rows.isNotEmpty) {
+      _assemble({
+        for (final row in rows)
+          if (row.remote != null) row.name: row.remote,
+      });
+    }
     return DeltaReview(
       here,
       rows,
@@ -211,6 +219,27 @@ class DeltaRow {
   final String name;
   final dynamic local, remote;
   final bool conflict;
+  // An edit can remove evidence without deleting the bill itself.
+  late final evidenceChanges = [
+    if (name.startsWith('item:') && local != null && remote != null)
+      for (final entry in const {
+        'refunds': '退款',
+        'voucher': '发票',
+        'proofs': '对账凭据',
+        'reference': '交易参考号',
+      }.entries)
+        if (jsonEncode(local[entry.key]) != jsonEncode(remote[entry.key]))
+          '${entry.value}${remote[entry.key] == null
+              ? "移除"
+              : local[entry.key] == null
+              ? "新增"
+              : "变更"}',
+  ];
+  bool get needsDecision =>
+      conflict ||
+      remote == null ||
+      name == 'accounts' ||
+      evidenceChanges.isNotEmpty;
   String get label => name == 'accounts'
       ? '账户及关联资料'
       : name.startsWith('budget:')
@@ -219,10 +248,27 @@ class DeltaRow {
   String describe(dynamic v) {
     if (v == null) return '无记录';
     if (name.startsWith('item:')) {
-      return '${v['date']} · ${v['category']} · ${v['note']} · ¥${yuan(v['cents'])}';
+      return describeBill(v);
     }
     if (name.startsWith('budget:')) return '¥${yuan(v)}';
     return '${(v['positions'] as List).length} 个账户与账单 · ${(v['items'] as List).length} 笔关联流水';
+  }
+
+  static String describeBill(Fields v) {
+    final bill = Bill.fromJson(v);
+    final invoice = bill.voucher;
+    return [
+      '${v['date']} · ${bill.category} · ${bill.note} · ¥${yuan(bill.cents)}',
+      if (bill.reference != null) '交易参考号 ${bill.reference}',
+      for (final refund in bill.refunds)
+        '退款 ¥${yuan(refund.cents)} · ${isoDay(refund.date)} · ${refund.arrived ? "已到账" : "待到账"}',
+      if (invoice != null)
+        '发票 ${invoice.number} · ${invoice.merchant} · ${isoDay(invoice.date)} · ${invoice.status.label}'
+            '${invoice.project.isEmpty ? "" : " · ${invoice.project}"}'
+            '${invoice.deduction.isEmpty ? "" : " · ${invoice.deduction}"}',
+      for (final proof in bill.proofs)
+        '对账凭据 ${isoDay(proof.date)} · ${proof.note}${proof.reference == null ? "" : " · ${proof.reference}"}',
+    ].join('\n');
   }
 }
 
@@ -231,14 +277,33 @@ class DeltaReview {
   final Fields _local;
   final List<DeltaRow> rows;
   final Channel next;
-  bool get requiresReview => rows.any(
-    (r) => r.conflict || r.remote == null || !r.name.startsWith('item:'),
-  );
+  // Moving a bill between independent and linked storage changes two keys.
+  // Accepting just the removal can otherwise lose the bill entirely.
+  late final Set<String> moved = _movedBills();
+  Set<String> _movedBills() {
+    final group = rows.where((row) => row.name == 'accounts').firstOrNull;
+    if (group == null) return {};
+    final linked = {
+      for (final side in [group.local, group.remote])
+        for (final bill in side?['items'] ?? []) 'item:${bill['id']}',
+    };
+    return {
+      for (final row in rows)
+        if (linked.contains(row.name)) row.name,
+    };
+  }
+
+  bool get requiresReview =>
+      rows.any((r) => r.needsDecision || !r.name.startsWith('item:'));
   Book merge(Map<String, bool> decisions) {
     final result = {..._local};
     for (final r in rows) {
       if (!decisions.containsKey(r.name)) {
         throw const FormatException('请逐项选择保留的版本');
+      }
+      if (moved.contains(r.name) &&
+          decisions[r.name] != decisions['accounts']) {
+        throw const FormatException('流水与账户关联变更须一起选择');
       }
       if (decisions[r.name] == true) {
         if (r.remote == null) {

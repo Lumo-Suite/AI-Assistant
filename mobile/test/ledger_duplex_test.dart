@@ -79,7 +79,7 @@ void main() {
           mode == 'delete'
               ? book()
               : mode == 'budget'
-              ? Book([], {'购物': 300})
+              ? Book([], {'2026-12': 300})
               : book('a'),
         );
         final right = session(
@@ -100,6 +100,45 @@ void main() {
       }
     },
   );
+  test('background merge stops before removing financial evidence and resumes after review', () async {
+    final plain = book('a');
+    final bill = plain.items.single;
+    for (final original in [
+      bill.withRefunds([Refund(40, day, arrived: true)]),
+      bill.withVoucher(Voucher('INV-12', day, '商户')),
+      bill.withProofs([StatementProof('proof', day, '已对账', '流水号')]),
+      Bill(day, '购物', -100, '样本', id: 'a', reference: '参考号'),
+    ]) {
+      final baseline = Book([original], {});
+      final sent = await Channel(b.public).send(a, baseline);
+      final received = await Channel(a.public)
+          .receive(b, baseline, utf8.encode(sent.sent!));
+      final left = session(a, sent, baseline);
+      final right = session(b, received.next, plain);
+      expect(await run(left, right), [
+        ExchangeResult.reviewHere,
+        ExchangeResult.reviewThere,
+      ]);
+      expect(left.peer.cursor, 1);
+      expect(left.merged, 0);
+      expect(left.book, same(baseline));
+      final pending = left.pending!;
+      expect(pending.rows.single.conflict, isFalse);
+      expect(() => pending.merge({}), throwsFormatException);
+      expect(
+        jsonEncode(pending.merge({'item:a': false})),
+        jsonEncode(baseline),
+      );
+      final accepted = pending.merge({'item:a': true});
+      expect(jsonEncode(accepted), jsonEncode(plain));
+      final resumed = session(a, pending.next, accepted);
+      expect(
+        await run(resumed, session(b, right.peer, plain)),
+        everyElement(ExchangeResult.synced),
+      );
+      expect(resumed.peer.cursor, 2);
+    }
+  });
   test(
     'resume pending packet and deliver fresh edits after response',
     () async {

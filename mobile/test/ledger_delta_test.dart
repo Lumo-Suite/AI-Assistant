@@ -84,6 +84,149 @@ void main() {
     expect(r.rows, hasLength(2));
   });
   testWidgets(
+    'linking and unlinking keep the amount and account decision together',
+    (t) async {
+      Book version(bool linked, int cents) => Book(
+        [
+          Bill(
+            date,
+            '购物',
+            -cents,
+            '同一笔',
+            id: 'item',
+            accountId: linked ? 'cash' : null,
+          ),
+        ],
+        {},
+        [
+          Position(
+            FinanceKind.asset,
+            '现金',
+            linked ? 5000 - cents : 5000,
+            date,
+            id: 'cash',
+          ),
+        ],
+      );
+      for (final linked in [true, false]) {
+        final old = version(linked, 100);
+        final here = version(linked, 200);
+        final there = version(!linked, 300);
+        final first = await Channel(b.public).send(a, old);
+        final initial = await Channel(a.public)
+            .receive(b, old, utf8.encode(first.sent!));
+        final second = await initial.next.send(b, there);
+        final review = await first.receive(a, here, utf8.encode(second.sent!));
+        expect(review.moved, {'item:item'});
+        expect(review.rows.any((row) => row.conflict), isTrue);
+        for (final useRemote in [true, false]) {
+          expect(
+            () =>
+                review.merge({'accounts': useRemote, 'item:item': !useRemote}),
+            throwsFormatException,
+          );
+          final chosen = review.merge({
+            'accounts': useRemote,
+            'item:item': useRemote,
+          });
+          expect(jsonEncode(chosen), jsonEncode(useRemote ? there : here));
+        }
+        await t.pumpWidget(
+          MaterialApp(
+            home: DeltaPage(key: UniqueKey(), review: review),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('确认同步 · 0/2'), findsOneWidget);
+        expect(find.text('保留本机'), findsOneWidget);
+        expect(find.text('随账户及关联资料一起确认'), findsOneWidget);
+        await t.tap(find.text('保留本机'));
+        await t.pumpAndSettle();
+        expect(find.text('确认同步 · 2/2'), findsOneWidget);
+      }
+    },
+  );
+  test('invalid records are rejected before constructing a preview', () async {
+    for (final invalid in [
+      Book([], {'购物': 300}),
+      Book([Bill(date, '购物', -500, '无账户', accountId: 'missing')], {}),
+    ]) {
+      final packet = await Channel(b.public).send(a, invalid);
+      await expectLater(
+        Channel(a.public).receive(b, empty, utf8.encode(packet.sent!)),
+        throwsFormatException,
+      );
+    }
+  });
+  testWidgets('removing a refund is visible and requires a decision', (
+    t,
+  ) async {
+    final old = Book([
+      book(200).items.single.withRefunds([Refund(100, date, arrived: true)]),
+    ], {});
+    final first = await Channel(b.public).send(a, old);
+    final initial = await Channel(a.public)
+        .receive(b, old, utf8.encode(first.sent!));
+    final second = await initial.next.send(b, book(200));
+    final review = await first.receive(a, old, utf8.encode(second.sent!));
+    await t.pumpWidget(MaterialApp(home: DeltaPage(review: review)));
+    expect(find.text('退款移除'), findsOneWidget);
+    expect(find.textContaining('退款 ¥1.00 · 2026-01-01 · 已到账'), findsOneWidget);
+    expect(find.text('确认同步 · 0/1'), findsOneWidget);
+    await t.tap(find.text('保留本机'));
+    await t.pumpAndSettle();
+    expect(find.text('确认同步 · 1/1'), findsOneWidget);
+  });
+  testWidgets(
+    'linked changes expose deletions and amounts before choosing the group',
+    (t) async {
+      t.view.physicalSize = const Size(320, 568);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final cash = Position(FinanceKind.asset, '现金', 2000, date, id: 'cash');
+      final stable = Position(
+        FinanceKind.asset,
+        '未变化账户',
+        4000,
+        date,
+        id: 'stable',
+      );
+      final old = Book(
+        [Bill(date, '购物', -500, '面包', id: 'bread', accountId: 'cash')],
+        {},
+        [cash, stable],
+      );
+      final changed = Book([], {}, [cash.change(balance: 2500), stable]);
+      final first = await Channel(b.public).send(a, old);
+      final initial = await Channel(a.public)
+          .receive(b, old, utf8.encode(first.sent!));
+      final second = await initial.next.send(b, changed);
+      final review = await first.receive(a, old, utf8.encode(second.sent!));
+      expect(review.rows.single.conflict, isFalse);
+      expect(review.merge({'accounts': false}).items.single.note, '面包');
+      expect(review.merge({'accounts': true}).items, isEmpty);
+      await t.pumpWidget(MaterialApp(home: DeltaPage(review: review)));
+      expect(find.text('确认同步 · 0/1'), findsOneWidget);
+      await t.tap(find.text('删除 1 · 变更 1 · 新增 0'));
+      await t.pumpAndSettle();
+      expect(find.text('关联流水 · 删除'), findsOneWidget);
+      expect(find.textContaining('面包 · ¥-5.00'), findsOneWidget);
+      expect(find.textContaining('现金 · ¥20.00'), findsOneWidget);
+      expect(find.textContaining('现金 · ¥25.00'), findsOneWidget);
+      expect(find.textContaining('未变化账户'), findsNothing);
+      await t.tap(find.text('关联流水 · 删除'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('"bread"'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('确认同步 · 0/1'), findsOneWidget);
+      await t.ensureVisible(find.text('采用对方'));
+      await t.tap(find.text('采用对方'));
+      await t.pumpAndSettle();
+      expect(find.text('确认同步 · 1/1'), findsOneWidget);
+    },
+  );
+  testWidgets(
     'a small phone cannot confirm before choosing a conflicting amount',
     (t) async {
       t.view.physicalSize = const Size(320, 568);
