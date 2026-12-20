@@ -67,9 +67,15 @@ try {
 }
 
 async function verifyDelivery(build) {
+  const returnDenied = process.argv.includes("--deny-return");
+  const deny = returnDenied || process.argv.includes("--deny");
+  const fixture = deny ? "notification_settings" : "android_alert";
+  const uiTest = returnDenied ? "testDenyThenReturn" :
+    deny ? "testDenyThenGrantInSettings" : "testAllowDailyBrief";
   const flutter = spawn("flutter", [
     "test", "--no-pub", "-d", device, "--dart-define=ISOLATED_IOS_ALERT_TEST=true",
-    "integration_test/android_alert_test.dart", "-r", "expanded",
+    ...(returnDenied ? ["--dart-define=RETURN_WITHOUT_GRANT=true"] : []),
+    "integration_test/" + fixture + "_test.dart", "-r", "expanded",
   ], {
     cwd: join(root, "mobile"), timeout: 360000, stdio: ["ignore", "pipe", "inherit"],
   });
@@ -78,9 +84,9 @@ async function verifyDelivery(build) {
   flutter.stdout.on("data", (chunk) => {
     process.stdout.write(chunk);
     log += chunk;
-    if (driver || !log.includes("isolated device restores and delivers")) return;
+    if (driver || !log.includes(deny ? "isolated denial" : "isolated device restores and delivers")) return;
     const ui = spawn("xcodebuild", [
-      ...build, "-only-testing:PickerTests/AlertTests/testAllowDailyBrief", "test-without-building",
+      ...build.slice(1), "-only-testing:PickerTests/AlertTests/" + uiTest, "test-without-building",
     ], { cwd: project, timeout: 120000, stdio: "inherit" });
     driver = new Promise((resolve) => {
       ui.once("error", () => resolve(false));

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,6 +20,7 @@ tz.TZDateTime nextBrief(tz.TZDateTime now, int minutes) {
 
 class DailyAlert {
   static const id = 17001, key = 'daily.brief.minutes';
+  static const permissionDeniedKey = 'brief.notifications.denied.v1';
   static const flightId = 17002, flightKey = 'brief.flight.alerts.v1';
   static const trafficId = 17003, commuteStart = 17010, commuteLimit = 7;
   static bool isCommute(int? value) =>
@@ -102,6 +104,26 @@ class DailyAlert {
     return (await ios.checkPermissions())?.isEnabled ?? false;
   }
 
+  static Future<bool> openSettings() async {
+    try {
+      return await const MethodChannel('assistant/notifications')
+              .invokeMethod<bool>('openSettings') ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<void> _requirePermission(SharedPreferencesAsync prefs) async {
+    if (!await allowed(request: true)) {
+      await prefs.setBool(permissionDeniedKey, true);
+      throw const FormatException('通知未获授权，请在系统设置中允许通知');
+    }
+    await prefs.remove(permissionDeniedKey);
+  }
+
   static Future<void> setFlightAlerts(bool enabled) async {
     await start();
     final prefs = SharedPreferencesAsync();
@@ -110,9 +132,7 @@ class DailyAlert {
       await plugin.cancel(id: flightId);
       return;
     }
-    if (!await allowed(request: true)) {
-      throw const FormatException('通知未获授权，请在系统设置中允许通知');
-    }
+    await _requirePermission(prefs);
     await prefs.setBool(flightKey, true);
   }
 
@@ -188,9 +208,7 @@ class DailyAlert {
       return;
     }
     RangeError.checkValueInInterval(minutes, 0, 1439);
-    if (!await allowed(request: true)) {
-      throw const FormatException('通知未获授权，请在系统设置中允许通知');
-    }
+    await _requirePermission(prefs);
     final previous = await prefs.getInt(key);
     try {
       await _schedule(minutes);

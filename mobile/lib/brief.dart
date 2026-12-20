@@ -258,10 +258,12 @@ class _BriefState extends State<Brief> {
       try {
         time = await prefs.getInt(DailyAlert.key);
         alert = await prefs.getBool(DailyAlert.flightKey) == true;
-        if (time != null || alert) {
+        if (time != null ||
+            alert ||
+            await prefs.getBool(DailyAlert.permissionDeniedKey) == true) {
           await DailyAlert.start();
           disabled = !await DailyAlert.allowed();
-          if (time != null && !disabled) await DailyAlert.restore();
+          if (time != null) await DailyAlert.restore();
         }
       } catch (_) {
         errors.add('通知状态暂不可用');
@@ -572,6 +574,13 @@ class _BriefState extends State<Brief> {
       );
   }
 
+  Future<void> notificationSettings() async {
+    if (await DailyAlert.openSettings() || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('请在系统设置中找到 AI Assistant 并允许通知')),
+    );
+  }
+
   Future<void> flightNotifications(bool value) async {
     setState(() => busy = true);
     try {
@@ -675,6 +684,15 @@ class _BriefState extends State<Brief> {
                       trailing: Switch(
                         value: m != null,
                         onChanged: busy ? null : schedule,
+                      ),
+                    ),
+                  if (denied)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: busy ? null : notificationSettings,
+                        icon: const Icon(LucideIcons.settings),
+                        label: const Text('打开系统通知设置'),
                       ),
                     ),
                   if (failure != null)

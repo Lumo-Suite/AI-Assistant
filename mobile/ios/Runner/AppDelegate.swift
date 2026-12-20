@@ -27,6 +27,25 @@ import workmanager_apple
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     installTranslation(engineBridge.applicationRegistrar.messenger())
     installOffice(engineBridge.applicationRegistrar.messenger())
+    let notifications = FlutterMethodChannel(
+      name: "assistant/notifications", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    notifications.setMethodCallHandler { call, result in
+      guard call.method == "openSettings" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let destination: String
+      if #available(iOS 16.0, *) {
+        destination = UIApplication.openNotificationSettingsURLString
+      } else {
+        destination = UIApplication.openSettingsURLString
+      }
+      guard let url = URL(string: destination) else {
+        result(false)
+        return
+      }
+      UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+    }
     let channel = FlutterMethodChannel(name: "assistant/receipt", binaryMessenger: engineBridge.applicationRegistrar.messenger())
     channel.setMethodCallHandler { call, result in
       let travel = call.method == "travel" ? call.arguments as? [String: Any] : nil

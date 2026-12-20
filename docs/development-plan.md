@@ -85,6 +85,14 @@
 
 ## 实施记录
 
+### 17.3 通知拒绝后的系统设置入口
+
+首次拒绝每日简报或航班通知后，消息中心显示「打开系统通知设置」。从系统返回时重新读取权限。首次未开启的简报不会自动启用，已有排程撤权后保留时间，恢复授权后按原时间恢复。
+
+使用独立 Android 15 模拟器，在 mobile 目录运行 `flutter test --no-pub -d <设备编号> --dart-define=ISOLATED_ANDROID_ALERT_TEST=true integration_test/notification_settings_test.dart -r expanded`。拒绝系统弹窗，在自动打开的 AI Assistant 通知页允许通知，返回应用。测试确认尚未安排简报，主动开启后仅有一条 08:00 排程。
+
+iOS 26.5 临时模拟器通过 `node tests/check-daily-alert.mjs --deny-return`，验证拒绝后打开设置、不改变权限直接返回，未保存时间且队列为空。`--deny` 重新授权测试未通过，模拟器只显示设置首页且无通知入口。真机重新授权、锁屏、专注和省电场景仍待验收。Flutter 静态检查、420 项测试、Android 调试包和 iOS 模拟器构建通过。
+
 ### 22.3 加拿大过境与美国免签计划
 
 「行程订单 → 出行准备 → 入境与过境查验」新增加拿大移民部的访客签证和过境页面，以及美国 USAGov 的免签计划与 ESTA 页面。保留美国国务院原文链接，免签说明不能代替过境签证核对。

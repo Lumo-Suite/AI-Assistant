@@ -3,6 +3,10 @@ package com.lumosuite.ai_assistant
 import io.flutter.embedding.android.FlutterFragmentActivity
 
 import android.graphics.BitmapFactory
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import com.google.mlkit.vision.common.InputImage
@@ -21,6 +25,19 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "assistant/notifications")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "openSettings") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                val opened = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && runCatching {
+                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                }.isSuccess
+                result.success(opened || runCatching { startActivity(details) }.isSuccess)
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "assistant/office")
             .setMethodCallHandler(office)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "assistant/translation")

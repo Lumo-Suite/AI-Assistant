@@ -7,6 +7,27 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
+  testWidgets('notification settings handles unavailable OS handlers', (
+    t,
+  ) async {
+    const channel = MethodChannel('assistant/notifications');
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      throw MissingPluginException();
+    });
+    expect(await DailyAlert.openSettings(), isFalse);
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      throw PlatformException(code: 'unavailable');
+    });
+    expect(await DailyAlert.openSettings(), isFalse);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'openSettings');
+      expect(call.arguments, isNull);
+      return true;
+    });
+    expect(await DailyAlert.openSettings(), isTrue);
+  });
+
   testWidgets(
     'daily schedule repairs only missing or changed slots without asking again',
     (t) async {
@@ -60,12 +81,14 @@ void main() {
       expect(prompts, 0);
       await expectLater(DailyAlert.set(480), throwsFormatException);
       expect(await prefs.getInt(DailyAlert.key), isNull);
+      expect(await prefs.getBool(DailyAlert.permissionDeniedKey), isTrue);
       allowed = true;
       drop = true;
       await expectLater(DailyAlert.set(480), throwsFormatException);
       expect(await prefs.getInt(DailyAlert.key), isNull);
       drop = false;
       await DailyAlert.set(480);
+      expect(await prefs.getBool(DailyAlert.permissionDeniedKey), isNull);
       final before = scheduled;
       await DailyAlert.restore();
       expect(scheduled, before);
