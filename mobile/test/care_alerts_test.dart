@@ -71,6 +71,9 @@ void main() {
         (c) async => 'Asia/Shanghai',
       );
       final slots = <int, Map>{DailyAlert.flightId: {}, DailyAlert.id: {}};
+      final delivered = <int>{DailyAlert.flightId};
+      int? dropped, stuck;
+      var scheduled = 0;
       var allowed = false;
       calls.setMockMethodCallHandler(
         const MethodChannel('dexterous.com/flutter/local_notifications'),
@@ -85,12 +88,21 @@ void main() {
               return allowed;
             case 'pendingNotificationRequests':
               return [
-                for (final id in slots.keys) {'id': id},
+                for (final id in slots.keys)
+                  {'id': id, 'payload': slots[id]!['payload']},
+              ];
+            case 'getActiveNotifications':
+              return [
+                for (final id in delivered) {'id': id},
               ];
             case 'cancel':
+              if (call.arguments['id'] == stuck) return null;
               slots.remove(call.arguments['id']);
+              delivered.remove(call.arguments['id']);
               return null;
             case 'zonedSchedule':
+              scheduled++;
+              if (call.arguments['id'] == dropped) return null;
               slots[call.arguments['id']] = call.arguments;
               return null;
             default:
@@ -115,16 +127,45 @@ void main() {
       );
       expect(await prefs.getBool(CareAlerts.key), isNull);
       allowed = true;
+      final later = Care(
+        CareKind.visit,
+        'later',
+        'owner',
+        at.add(const Duration(hours: 1)),
+      );
+      store.rows.add(later.record());
+      dropped = DailyAlert.careStart + 1;
+      await expectLater(CareAlerts.sync(store, enable: true), throwsStateError);
+      expect(await prefs.getBool(CareAlerts.key), isNull);
+      expect(slots.keys, unorderedEquals([DailyAlert.id, DailyAlert.flightId]));
+      dropped = null;
+      store.rows.removeLast();
       expect((await CareAlerts.sync(store, enable: true)).scheduled, 1);
+      final count = scheduled;
+      await CareAlerts.sync(store);
+      expect(scheduled, count);
       final first = slots[DailyAlert.careStart]!;
       expect(first.toString(), isNot(contains('private')));
       expect(first['body'], '有计划到期，请打开消息中心查看');
       expect(DailyAlert.opensBrief(first['id']), isTrue);
+      store.rows = [later.record()];
+      dropped = DailyAlert.careStart;
+      await expectLater(CareAlerts.sync(store), throwsStateError);
+      expect(await prefs.getBool(CareAlerts.key), isTrue);
+      expect(slots.containsKey(DailyAlert.careStart), isFalse);
+      dropped = null;
+      await CareAlerts.sync(store);
+      expect(
+        slots[DailyAlert.careStart]!['scheduledDateTime'],
+        contains('01-01T10:15'),
+      );
+      delivered.add(DailyAlert.careStart + 1);
       store.rows = [
         medicine.change(paused: true).record(),
         visit.complete(at).record(),
       ];
       expect((await CareAlerts.sync(store)).scheduled, 0);
+      expect(delivered, {DailyAlert.flightId});
       expect(slots.keys, unorderedEquals([DailyAlert.id, DailyAlert.flightId]));
       store.rows = [medicine.complete(at).record()];
       expect((await CareAlerts.sync(store)).scheduled, 1);
@@ -150,7 +191,17 @@ void main() {
       allowed = true;
       expect((await CareAlerts.sync(store)).enabled, isFalse);
       await CareAlerts.sync(store, enable: true);
-      await CareAlerts.sync(store, enable: false);
+      stuck = DailyAlert.careStart;
+      delivered.add(stuck);
+      await expectLater(
+        CareAlerts.sync(store, enable: false),
+        throwsStateError,
+      );
+      expect(await prefs.getBool(CareAlerts.key), isFalse);
+      stuck = null;
+      expect((await CareAlerts.sync(store)).enabled, isFalse);
+      expect(await prefs.getBool(CareAlerts.key), isNull);
+      expect(delivered, {DailyAlert.flightId});
       expect(slots.keys, unorderedEquals([DailyAlert.id, DailyAlert.flightId]));
     },
   );
