@@ -42,6 +42,8 @@ type Model = {
   hasKey: boolean;
 };
 type State = {
+  googleClientId: string;
+  googleConfigured: boolean;
   microsoftClientId: string;
   accounts: Account[];
   providers: string[];
@@ -81,6 +83,9 @@ function Page() {
   const [newProvider, chooseProvider] = useState("Gmail");
   const provider = editing?.provider ?? newProvider;
   const outlook = provider === "Outlook / Microsoft 365";
+  const [googleMode, setGoogleMode] = useState(false);
+  const google = provider === "Gmail" && (googleMode || !!editing?.clientId);
+  const service = google ? "Google" : "Microsoft";
   const [login, setLogin] = useState("");
   const [view, switchView] = useState("邮箱管理");
   const [remote, updateRemote] = useState<Remote | null>();
@@ -121,7 +126,7 @@ function Page() {
       const result = await response.json();
       if (ended) return;
       if (result.pending) return;
-      if (op === "microsoftStatus" || op === "microsoftCancel") setLogin("");
+      if (op === "mailLoginStatus" || op === "mailLoginCancel") setLogin("");
       if ("remote" in result) {
         updateRemote(result.remote);
         if (!response.ok) warn(result.error);
@@ -130,7 +135,7 @@ function Page() {
         return;
       }
       if (!response.ok) return warn(result.error);
-      if (op === "microsoftStart") return setLogin(result.url);
+      if (op === "mailLoginStart") return setLogin(result.url);
       if (op === "open") session = result.session;
       if (op === "modelTest") return show("连接成功");
       const { accounts, providers, expires, models, activeModel } = result;
@@ -141,7 +146,10 @@ function Page() {
         models,
         activeModel,
         microsoftClientId: result.microsoftClientId,
+        googleClientId: result.googleClientId,
+        googleConfigured: result.googleConfigured,
       });
+      setGoogleMode(false);
       chooseProvider(providers[0]);
       edit(undefined);
       select(undefined);
@@ -204,21 +212,26 @@ function Page() {
   }, [view, state, busy]);
   useEffect(() => {
     if (!login || busy) return;
-    const timer = setTimeout(() => void send("microsoftStatus"), 1500);
+    const timer = setTimeout(() => void send("mailLoginStatus"), 1500);
     return () => clearTimeout(timer);
   }, [login, busy]);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const values = Object.fromEntries(new FormData(form));
-    if (outlook) {
+    if (outlook || google) {
       if (
         editing &&
         !confirm("重新登录成功后会关闭旧连接并清空尚未保存的回复，确认继续？")
       )
         return;
-      void send("microsoftStart", {
+      const input = form.elements.namedItem(
+        "clientSecret",
+      ) as HTMLInputElement | null;
+      if (input) input.value = "";
+      void send("mailLoginStart", {
         ...values,
+        provider,
         id: editing?.id,
         revision: editing?.revision,
       });
@@ -285,6 +298,7 @@ function Page() {
                   onClick={() => {
                     if (value === view) return;
                     switchView(value);
+                    setGoogleMode(false);
                     chooseProvider(state.providers[0]);
                     edit(undefined);
                     select(undefined);
@@ -446,7 +460,17 @@ function Page() {
                         <b>{a.address}</b>
                         <small>
                           {a.provider === "自定义 IMAP" ? a.host : a.provider}
+                          {a.clientId && " · OAuth"}
                         </small>
+                        {a.provider === "Gmail" && a.clientId && (
+                          <a
+                            href="https://myaccount.google.com/connections"
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            管理 Google 授权
+                          </a>
+                        )}
                       </div>
                       {state.providers.includes(a.provider) && (
                         <button
@@ -454,6 +478,7 @@ function Page() {
                           disabled={busy || !!login}
                           onClick={() => {
                             edit(a);
+                            setGoogleMode(false);
                             warn("");
                             show("");
                           }}
@@ -502,6 +527,7 @@ function Page() {
                         value={provider}
                         onChange={(e) => {
                           chooseProvider(e.target.value);
+                          setGoogleMode(false);
                           warn("");
                           show("");
                         }}
@@ -524,7 +550,25 @@ function Page() {
                         required
                       />
                     </label>
-                    {outlook ? (
+                    {provider === "Gmail" && !editing?.clientId && (
+                      <label>
+                        登录方式
+                        <select
+                          value={googleMode ? "google" : "password"}
+                          onChange={(e) => {
+                            setGoogleMode(e.target.value === "google");
+                            warn("");
+                            show("");
+                          }}
+                        >
+                          <option value="password">应用专用密码</option>
+                          <option value="google">Google 登录</option>
+                        </select>
+                      </label>
+                    )}
+                    {google ? (
+                      <GoogleFields account={editing} state={state} />
+                    ) : outlook ? (
                       <label>
                         Microsoft 应用 ID
                         <input
@@ -556,6 +600,7 @@ function Page() {
                             type="button"
                             onClick={() => {
                               edit(undefined);
+                              setGoogleMode(false);
                               warn("");
                             }}
                           >
@@ -566,8 +611,8 @@ function Page() {
                           {editing ? <Check /> : <Plus />}
                           {busy
                             ? "处理中"
-                            : outlook
-                              ? "准备 Microsoft 登录"
+                            : outlook || google
+                              ? "准备 " + service + " 登录"
                               : editing
                                 ? "验证并更新"
                                 : "验证并添加"}
@@ -577,12 +622,12 @@ function Page() {
                   </fieldset>
                   {login && (
                     <>
-                      <p role="status">等待 Microsoft 授权</p>
+                      <p role="status">等待 {service} 授权</p>
                       <div className="buttons">
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => send("microsoftCancel")}
+                          onClick={() => send("mailLoginCancel")}
                         >
                           <X />
                           取消登录
@@ -595,7 +640,7 @@ function Page() {
                           }
                         >
                           <ExternalLink />
-                          登录 Microsoft
+                          登录 {service}
                         </button>
                       </div>
                     </>
@@ -606,6 +651,43 @@ function Page() {
           </>
         )}
       </main>
+    </>
+  );
+}
+function GoogleFields({ account, state }: { account?: Account; state: State }) {
+  const [id, setId] = useState(account?.clientId || state.googleClientId);
+  const saved =
+    !!id &&
+    (id === account?.clientId ||
+      (id === state.googleClientId && state.googleConfigured));
+  return (
+    <>
+      <label>
+        Google 桌面客户端 ID
+        <input
+          name="clientId"
+          value={id}
+          onChange={(e) => setId(e.target.value.trim())}
+          maxLength={256}
+          required
+          placeholder="…apps.googleusercontent.com"
+        />
+      </label>
+      <label>
+        Google 客户端密钥
+        <input
+          key={id}
+          type="password"
+          name="clientSecret"
+          autoComplete="new-password"
+          maxLength={512}
+          required={!saved}
+          placeholder={saved ? "留空使用已有配置" : "桌面应用客户端密钥"}
+        />
+      </label>
+      <small>
+        Google IMAP 授权范围包括读取、撰写、发送及永久删除所有邮件。
+      </small>
     </>
   );
 }

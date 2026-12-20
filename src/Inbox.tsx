@@ -119,10 +119,10 @@ function Connect({ state, close }: { state: State; close: () => void }) {
           </p>
         )}
       </form>
-      {provider === "Outlook / Microsoft 365" && (
+      {(provider === "Outlook / Microsoft 365" || provider === "Gmail") && (
         <button className="primary" onClick={() => call("mailAdmin")}>
           <ExternalLink />
-          打开本机网页管理，登录 Microsoft
+          打开本机网页管理，登录 {provider === "Gmail" ? "Google" : "Microsoft"}
         </button>
       )}
       <button onClick={() => call("internetAccounts")}>

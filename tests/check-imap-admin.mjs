@@ -9,7 +9,7 @@ import selfsigned from "selfsigned";
 import { openStore } from "../desktop/store.mjs";
 import { openMailAdmin } from "../desktop/mail-admin.mjs";
 import { inboxAction } from "../desktop/inbox.mjs";
-import { outlookHost } from "../desktop/microsoft-mail.mjs";
+import { outlook, outlookHost } from "../desktop/mail-oauth.mjs";
 import { randomUUID } from "node:crypto";
 
 test(
@@ -40,6 +40,7 @@ test(
             altNames: [
               { type: 2, value: host },
               { type: 2, value: outlookHost },
+              { type: 2, value: "imap.gmail.com" },
             ],
           },
         ],
@@ -52,7 +53,8 @@ test(
       (socket) => {
         socket.on("error", () => socket.destroy());
         const caps =
-          socket.servername === outlookHost
+          socket.servername === outlookHost ||
+          socket.servername === "imap.gmail.com"
             ? "IMAP4rev1 AUTH=XOAUTH2 SASL-IR"
             : "IMAP4rev1";
         socket.write("* OK [CAPABILITY " + caps + "] Local mailbox\r\n");
@@ -75,9 +77,11 @@ test(
                 "user=" +
                   address +
                   "\x01auth=Bearer " +
-                  (commands.filter((c) => c === "AUTHENTICATE").length === 1
-                    ? "initial"
-                    : "renewed") +
+                  (socket.servername === "imap.gmail.com"
+                    ? expectedGoogle
+                    : commands.filter((c) => c === "AUTHENTICATE").length === 1
+                      ? "initial"
+                      : "renewed") +
                   "\x01\x01";
             if (!loggedIn)
               return socket.write(
@@ -204,9 +208,36 @@ test(
     const clientId = randomUUID();
     const localFetch = globalThis.fetch;
     const exchanges = [];
+    let expectedGoogle = "google-initial";
+    let googleMode = false;
     let holdRenewal;
     t.mock.method(globalThis, "fetch", async (url, options) => {
       if (String(url).startsWith("http://")) return localFetch(url, options);
+      if (googleMode) {
+        assert.equal(String(url), "https://oauth2.googleapis.com/token");
+        const request = new URLSearchParams(options.body);
+        assert.equal(request.get("client_secret"), "test-google-app");
+        assert.equal(
+          request.get("client_id"),
+          "123-test.apps.googleusercontent.com",
+        );
+        if (request.get("grant_type") === "refresh_token") {
+          assert.equal(request.get("refresh_token"), "google-offline");
+          expectedGoogle = "google-renewed";
+          return Response.json({
+            access_token: expectedGoogle,
+            expires_in: 3600,
+            token_type: "Bearer",
+          });
+        }
+        assert.ok(request.get("code_verifier"));
+        return Response.json({
+          access_token: "google-initial",
+          refresh_token: "google-offline",
+          expires_in: 60,
+          token_type: "Bearer",
+        });
+      }
       assert.equal(
         String(url),
         "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -223,7 +254,8 @@ test(
       });
     });
     const start = async (data = {}) => {
-      const result = await send("microsoftStart", {
+      const result = await send("mailLoginStart", {
+        provider: outlook,
         address,
         clientId,
         ...data,
@@ -242,14 +274,14 @@ test(
       );
     };
     const cancelled = await start();
-    await send("microsoftCancel");
+    await send("mailLoginCancel");
     assert.equal((await fetch(cancelled)).status, 400);
     const callback = await start();
     assert.equal((await fetch(callback + "wrong")).status, 400);
     assert.equal(exchanges.length, 0);
     assert.equal((await fetch(callback)).status, 200);
     assert.equal((await fetch(callback)).status, 400);
-    const status = (await send("microsoftStatus")).body;
+    const status = (await send("mailLoginStatus")).body;
     assert.equal(status.connected, true);
     assert.doesNotMatch(JSON.stringify(status), /secret|initial|offline/);
     const [ms] = status.accounts;
@@ -277,7 +309,7 @@ test(
       "error=access_denied",
     );
     assert.equal((await fetch(denied)).status, 400);
-    assert.equal((await send("microsoftStatus")).status, 400);
+    assert.equal((await send("mailLoginStatus")).status, 400);
     assert.deepEqual(db.get(ms.id), stored);
     assert.equal((await read())[0].id, 8);
     assert.equal(exchanges.length, 2);
@@ -308,5 +340,88 @@ test(
     await cancelledRead;
     assert.equal(db.get(ms.id), null);
     await assert.rejects(read(), /请选择/);
+    googleMode = true;
+    const [passwordAccount] = (
+      await send("add", {
+        provider: "Gmail",
+        address,
+        password: "sample-valid",
+      })
+    ).body.accounts;
+    const before = db.get(passwordAccount.id);
+    const fieldsGoogle = {
+      ...passwordAccount,
+      clientId: "123-test.apps.googleusercontent.com",
+      clientSecret: "test-google-app",
+    };
+    const googleStart = async (data) => {
+      const result = await send("mailLoginStart", data);
+      assert.equal(result.status, 200);
+      const url = new URL(result.body.url);
+      const params = url.searchParams;
+      assert.equal(url.origin, "https://accounts.google.com");
+      assert.equal(params.get("scope"), "https://mail.google.com/");
+      assert.equal(params.get("access_type"), "offline");
+      assert.equal(params.get("redirect_uri"), origin + "/google");
+      assert.equal(params.has("client_secret"), false);
+      return (
+        params.get("redirect_uri") +
+        "?code=example&state=" +
+        params.get("state")
+      );
+    };
+    const cancelledGoogle = await googleStart(fieldsGoogle);
+    assert.equal(
+      (
+        await fetch(
+          cancelledGoogle.replace("code=example", "error=access_denied"),
+        )
+      ).status,
+      400,
+    );
+    assert.equal((await send("mailLoginStatus")).status, 400);
+    assert.deepEqual(db.get(before.id), before);
+    const googleCallback = await googleStart(fieldsGoogle);
+    assert.equal((await fetch(googleCallback)).status, 200);
+    const googleState = (await send("mailLoginStatus")).body;
+    assert.equal(googleState.accounts.length, 1);
+    assert.doesNotMatch(
+      JSON.stringify(googleState),
+      /test-google-app|google-offline|google-initial/,
+    );
+    const [gmail] = googleState.accounts;
+    assert.equal(gmail.id, before.id);
+    assert.notEqual(gmail.revision, before.revision);
+    const [gmailMessage] = await inboxAction(db, storage, {
+      account: gmail.id,
+      revision: gmail.revision,
+      op: "list",
+    });
+    assert.equal(gmailMessage.subject, "Local test");
+    const encrypted = db.get(gmail.id);
+    const refreshed = JSON.parse(
+      storage.decryptString(Buffer.from(encrypted.secret, "base64")),
+    );
+    assert.equal(refreshed.refresh, "google-offline");
+    assert.equal(refreshed.clientSecret, "test-google-app");
+    assert.equal(refreshed.access, "google-renewed");
+    assert.equal(
+      (await send("update", { ...gmail, password: "sample-valid" })).status,
+      400,
+    );
+    assert.equal(
+      (
+        await send("mailLoginStart", {
+          ...gmail,
+          clientId: "456-new.apps.googleusercontent.com",
+        })
+      ).status,
+      400,
+    );
+    await googleStart(gmail);
+    await send("mailLoginCancel");
+    assert.deepEqual(db.get(gmail.id), encrypted);
+    assert.equal((await send("remove", gmail)).status, 200);
+    assert.equal(db.get(gmail.id), null);
   },
 );

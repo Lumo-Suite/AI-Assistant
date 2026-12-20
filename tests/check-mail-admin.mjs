@@ -204,11 +204,19 @@ try {
   assert.equal(db.list("account").length, 0);
   await begin();
   const originalFetch = globalThis.fetch;
+  let googleMode = false;
   globalThis.fetch = async (target, options) => {
     assert.equal(
       String(target),
-      "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      googleMode
+        ? "https://oauth2.googleapis.com/token"
+        : "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     );
+    if (googleMode)
+      assert.equal(
+        new URLSearchParams(options.body).get("client_secret"),
+        "test-app",
+      );
     assert.equal(new URLSearchParams(options.body).get("code"), "test-code");
     return Response.json({
       token_type: "Bearer",
@@ -247,6 +255,69 @@ try {
       clientId,
     );
     assert.equal(await address.isEditable(), false);
+    await button("取消").click();
+    approve();
+    await page.getByTitle("移除连接").click();
+    await page.getByText("本机连接已移除").waitFor();
+    assert.equal(db.list("account").length, 0);
+    googleMode = true;
+    await add("first");
+    await page.getByText("邮箱已连接").waitFor();
+    const gmailId = db.list("account")[0].id;
+    await button("更新授权").click();
+    const method = page.getByLabel("登录方式");
+    await secret.fill("unused");
+    await method.selectOption("google");
+    assert.equal(await secret.count(), 0);
+    const id = page.getByLabel("Google 桌面客户端 ID");
+    const appKey = page.getByLabel("Google 客户端密钥");
+    await appKey.fill("unused");
+    await id.fill("123-test.apps.googleusercontent.com");
+    assert.equal(await appKey.inputValue(), "");
+    await appKey.fill("test-app");
+    await page
+      .context()
+      .route("https://accounts.google.com/**", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        assert.equal(params.get("login_hint"), "qa@example.invalid");
+        assert.equal(params.has("client_secret"), false);
+        await route.fulfill({
+          status: 302,
+          headers: {
+            location:
+              params.get("redirect_uri") +
+              "?code=test-code&state=" +
+              params.get("state"),
+          },
+        });
+      });
+    approve();
+    await button("准备 Google 登录").click();
+    await page.getByText("等待 Google 授权").waitFor();
+    assert.equal(await appKey.inputValue(), "");
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      320,
+    );
+    const openingGoogle = page
+      .context()
+      .waitForEvent("page", { timeout: 5000 });
+    await button("登录 Google").click();
+    const googleCallback = await openingGoogle;
+    await googleCallback.getByText(/可关闭此标签页/).waitFor({ timeout: 5000 });
+    await googleCallback.close();
+    await page.getByText("邮箱已连接").waitFor();
+    assert.equal(db.list("account").length, 1);
+    assert.equal(db.list("account")[0].id, gmailId);
+    assert.equal(
+      await page.getByText("管理 Google 授权").getAttribute("href"),
+      "https://myaccount.google.com/connections",
+    );
+    await button("更新授权").click();
+    assert.equal(await id.inputValue(), "123-test.apps.googleusercontent.com");
+    assert.equal(await appKey.inputValue(), "");
+    assert.equal(await appKey.getAttribute("required"), null);
+    assert.equal(await method.count(), 0);
     await button("取消").click();
     approve();
     await page.getByTitle("移除连接").click();

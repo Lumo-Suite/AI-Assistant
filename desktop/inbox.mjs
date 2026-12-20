@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import { mailAction } from "./organizer.mjs";
-import { outlook, outlookHost, renewMicrosoft } from "./microsoft-mail.mjs";
+import { outlook, renewMailLogin } from "./mail-oauth.mjs";
+
+const usesOAuth = (account) =>
+  account?.provider === outlook ||
+  (account?.provider === "Gmail" && !!account.clientId);
 
 const active = new WeakMap();
 function stopConnections(db, id) {
@@ -67,8 +71,7 @@ export async function saveAccount(
       .list("account")
       .find((x) => x.address === account.address && x.host === account.host);
   const existing = find();
-  if (existing?.provider === outlook)
-    throw Error("请通过 Microsoft 登录更新授权");
+  if (usesOAuth(existing)) throw Error("请通过网页登录更新授权");
   await verify(account, data.password, () => true);
   const current = find();
   if (
@@ -87,7 +90,7 @@ export async function saveAccount(
   if (existing) stopConnections(db, existing.id);
 }
 
-export async function saveOutlook(
+export async function saveOAuthAccount(
   db,
   storage,
   account,
@@ -101,11 +104,11 @@ export async function saveOutlook(
   signal.throwIfAborted();
   const current = db
     .list("account")
-    .find((x) => x.address === account.address && x.host === outlookHost);
+    .find((x) => x.address === account.address && x.host === account.host);
   if (
     current?.id !== previous?.id ||
     current?.revision !== previous?.revision ||
-    (current && current.provider !== outlook)
+    (current && current.provider !== account.provider)
   )
     throw Error("邮箱状态已变化");
   db.put("account", {
@@ -117,10 +120,10 @@ export async function saveOutlook(
   if (previous) stopConnections(db, previous.id);
 }
 
-async function microsoftAccess(store, storage, account, secret, signal) {
+async function mailAccess(store, storage, account, secret, signal) {
   const grant = JSON.parse(secret);
   if (grant.expires > Date.now() + 180000) return grant.access;
-  const next = await renewMicrosoft(account.clientId, grant.refresh, signal);
+  const next = await renewMailLogin(account, grant, signal);
   signal.throwIfAborted();
   if (store.get(account.id)?.secret !== account.secret)
     throw Error("邮箱已更新");
@@ -136,10 +139,9 @@ export async function connect(account, secret, run, signal) {
     host: account.host,
     port: 993,
     secure: true,
-    auth:
-      account.provider === outlook
-        ? { user: account.address, accessToken: secret }
-        : { user: account.address, pass: secret },
+    auth: usesOAuth(account)
+      ? { user: account.address, accessToken: secret }
+      : { user: account.address, pass: secret },
     logger: false,
     connectionTimeout: 15000,
     greetingTimeout: 12000,
@@ -159,8 +161,8 @@ export async function connect(account, secret, run, signal) {
   } catch (e) {
     if (signal?.aborted) throw new MailError("邮箱已断开或授权已更新");
     if (e instanceof MailError) throw e;
-    if (e.authenticationFailed && account.provider === outlook)
-      throw Error("请重新登录 Microsoft 或检查 IMAP 权限");
+    if (e.authenticationFailed && usesOAuth(account))
+      throw Error("请重新登录邮箱或检查 IMAP 权限");
     if (e.authenticationFailed)
       throw Error("邮箱认证失败，请检查 IMAP 权限和应用专用密码");
     throw Error("无法完成邮箱操作，请检查网络、IMAP 地址与服务商授权");
@@ -287,9 +289,9 @@ export async function inboxAction(store, safeStorage, data) {
     sessions.set(account.id, session);
   }
   const { signal } = session.controller;
-  if (account.provider === outlook) {
+  if (usesOAuth(account)) {
     try {
-      session.renewal ??= microsoftAccess(
+      session.renewal ??= mailAccess(
         store,
         safeStorage,
         account,
@@ -301,7 +303,7 @@ export async function inboxAction(store, safeStorage, data) {
       secret = await session.renewal;
       signal.throwIfAborted();
     } catch {
-      throw new MailError("Microsoft 续期失败，请检查网络或重新登录");
+      throw new MailError("邮箱续期失败，请检查网络或重新登录");
     }
   }
   const result = await connect(
@@ -315,7 +317,7 @@ export async function inboxAction(store, safeStorage, data) {
     signal.aborted ||
     !current ||
     current.revision !== account.revision ||
-    (account.provider !== outlook && current.secret !== account.secret)
+    (!usesOAuth(account) && current.secret !== account.secret)
   )
     throw new MailError("邮箱已断开或授权已更新");
   return result;

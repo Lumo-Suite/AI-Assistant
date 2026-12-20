@@ -5,10 +5,10 @@ import {
   providers,
   normalizeAccount,
   saveAccount,
-  saveOutlook,
+  saveOAuthAccount,
   disconnectAccount,
 } from "./inbox.mjs";
-import { outlook, outlookHost, beginMicrosoft } from "./microsoft-mail.mjs";
+import { outlook, outlookHost, beginMailLogin } from "./mail-oauth.mjs";
 import { saveModel, testModel } from "./model-settings.mjs";
 
 const lifetime = 15 * 60 * 1000;
@@ -80,8 +80,8 @@ export async function openMailAdmin({
     origin,
     closed = false;
   const active = () => !closed && Date.now() < expires;
-  const redirect = () =>
-    "http://localhost:" + server.address().port + "/microsoft";
+  const googleClientId = process.env.GOOGLE_MAIL_CLIENT_ID || "";
+  const googleSecret = process.env.GOOGLE_MAIL_CLIENT_SECRET || "";
   let login;
   function cancelLogin() {
     login?.controller.abort();
@@ -102,6 +102,8 @@ export async function openMailAdmin({
       })),
     providers: [supported[0], outlook, ...supported.slice(1)],
     microsoftClientId: process.env.MICROSOFT_CLIENT_ID || "",
+    googleClientId,
+    googleConfigured: !!googleClientId && !!googleSecret,
     accounts: db
       .list("account")
       .map(({ id, provider, address, host, revision, clientId }) => ({
@@ -130,11 +132,15 @@ export async function openMailAdmin({
       if (!active()) return deny();
       if (
         req.method === "GET" &&
-        req.url.startsWith("/microsoft?") &&
-        "http://" + req.headers.host + "/microsoft" === redirect()
+        ["/google", "/microsoft"].includes(req.url.split("?")[0])
       ) {
-        const query = new URL(req.url, redirect()).searchParams;
         const job = login;
+        if (
+          !job ||
+          "http://" + req.headers.host + req.url.split("?")[0] !== job.redirect
+        )
+          return reply(400, "登录已失效，请返回管理页。", "text/plain");
+        const query = new URL(req.url, job.redirect).searchParams;
         if (
           !job?.flow ||
           job.status !== "waiting" ||
@@ -148,7 +154,7 @@ export async function openMailAdmin({
         ]);
         try {
           const grant = await job.flow.exchange(query, signal);
-          await saveOutlook(
+          await saveOAuthAccount(
             db,
             storage,
             job.account,
@@ -282,8 +288,11 @@ export async function openMailAdmin({
       }
       const stale = () =>
         reply(409, { error: "邮箱状态已变化，请刷新列表后重试" });
-      if (data.op === "microsoftStart") {
+      if (data.op === "mailLoginStart") {
         if (login) return reply(409, { error: "已有登录正在进行" });
+        if (![outlook, "Gmail"].includes(data.provider)) return deny();
+        const google = data.provider === "Gmail";
+        const host = google ? providers.Gmail : outlookHost;
         const address =
           typeof data.address === "string"
             ? data.address.trim().toLowerCase()
@@ -298,10 +307,10 @@ export async function openMailAdmin({
           return reply(400, { error: "请检查邮箱地址和系统钥匙串" });
         const previous = db
           .list("account")
-          .find((x) => x.host === outlookHost && x.address === address);
+          .find((x) => x.host === host && x.address === address);
         if (
           previous
-            ? previous.provider !== outlook ||
+            ? previous.provider !== data.provider ||
               previous.id !== data.id ||
               previous.revision !== data.revision
             : data.id !== undefined
@@ -310,30 +319,56 @@ export async function openMailAdmin({
         const job = (login = {
           controller: new AbortController(),
           previous,
-          account: { provider: outlook, host: outlookHost, address, clientId },
+          account: { provider: data.provider, host, address, clientId },
+          redirect: google
+            ? origin + "/google"
+            : "http://localhost:" + server.address().port + "/microsoft",
         });
         try {
-          job.flow = await beginMicrosoft(clientId, address, redirect());
+          let clientSecret;
+          if (google) {
+            clientSecret =
+              typeof data.clientSecret === "string"
+                ? data.clientSecret.trim()
+                : "";
+            if (!clientSecret && clientId === googleClientId)
+              clientSecret = googleSecret;
+            if (!clientSecret && previous?.clientId === clientId)
+              clientSecret = JSON.parse(
+                storage.decryptString(Buffer.from(previous.secret, "base64")),
+              ).clientSecret;
+          }
+          job.flow = await beginMailLogin(
+            job.account,
+            job.redirect,
+            clientSecret,
+          );
           if (login !== job || !active()) return deny();
           job.status = "waiting";
           return reply(200, { url: job.flow.url });
         } catch {
           if (login === job) cancelLogin();
-          return reply(400, { error: "请核对 Microsoft 应用 ID" });
+          return reply(400, {
+            error: google
+              ? "请核对 Google 桌面客户端 ID 和密钥"
+              : "请核对 Microsoft 应用 ID",
+          });
         }
       }
-      if (data.op === "microsoftStatus" || data.op === "microsoftCancel") {
+      if (data.op === "mailLoginStatus" || data.op === "mailLoginCancel") {
         const status = login?.status;
         if (
-          data.op === "microsoftStatus" &&
+          data.op === "mailLoginStatus" &&
           (status === "waiting" || status === "checking")
         )
           return reply(200, { pending: true });
+        const service =
+          login?.account.provider === "Gmail" ? "Google" : "Microsoft";
         cancelLogin();
         if (status === "failed")
           return reply(400, {
             error:
-              "Microsoft 登录取消或验证失败，请核对邮箱、应用 ID 和 IMAP 权限",
+              service + " 登录取消或验证失败，请核对邮箱、应用配置和 IMAP 权限",
           });
         return reply(200, { ...state(), connected: status === "success" });
       }
@@ -345,6 +380,8 @@ export async function openMailAdmin({
           emit();
           return reply(200, state());
         }
+        if (row.clientId)
+          return reply(400, { error: "请使用网页登录更新授权" });
         data.provider = row.provider;
         data.address = row.address;
         data.host = row.host;
