@@ -5,6 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { randomInt } from "node:crypto";
 import QRCode from "qrcode";
 import { addresses, startRemote } from "./remote.mjs";
+import { serverRecovery } from "./server-recovery.mjs";
 
 export async function serverOptions(
   directory,
@@ -99,10 +100,39 @@ export async function serveProject(
       show("临时会话清理失败，请核对 " + visible(home));
     }
   });
-  const server = await startRemote({
+  let server;
+  const listHeld = () => {
+    const jobs = server.snapshot().deferred;
+    show(
+      jobs.length
+        ? visible(
+            jobs
+              .map(
+                (job, i) =>
+                  `${i + 1}. ${job.started ? "已启动，可能已改动文件" : "原排队任务"} · ${job.text.slice(0, 80)}`,
+              )
+              .join("\n"),
+          )
+        : "没有待恢复任务",
+    );
+  };
+  let announced = false,
+    warned = false;
+  server = await startRemote({
     ...options,
     home,
-    changed: () => {},
+    changed: () => {
+      if (!options.recovery || !server || session.signal.aborted) return;
+      const state = server.snapshot();
+      if (state.recoveryError && !warned)
+        show(
+          "恢复记录保存失败，请检查磁盘权限、空间及待恢复数量，重启前核对已执行的改动。",
+        );
+      warned = Boolean(state.recoveryError);
+      if (announced || !state.device) return;
+      announced = true;
+      listHeld();
+    },
     encode,
     approve: (device) =>
       approve(
@@ -112,9 +142,13 @@ export async function serveProject(
     approveTest: (detail) => approve("运行测试并返回日志？", detail),
     approveBuild: (detail) => approve("运行构建并返回日志和产物摘要？", detail),
     onComplete: (_, status) => show(visible(status)),
+  }).catch((error) => {
+    options.recovery?.close();
+    throw error;
   });
   if (session.signal.aborted) {
-    server.close();
+    server.close({ preserve: true });
+    options.recovery?.close();
     throw Error("终端已关闭");
   }
   const state = server.snapshot();
@@ -128,7 +162,8 @@ export async function serveProject(
     "abort",
     () => {
       clearTimeout(expiry);
-      server.close();
+      server.close({ preserve: true });
+      options.recovery?.close();
     },
     { once: true },
   );
@@ -146,6 +181,37 @@ export async function serveProject(
   );
   show(state.qr);
   show("使用手机扫码，五分钟内有效。Ctrl+C 断开连接并停止服务。");
+  if (options.recovery) {
+    show(
+      "已启用加密恢复。配对后输入 list 查看、resume 序号 重新执行、discard 序号 丢弃。",
+    );
+    terminal.on("line", async (line) => {
+      if (asking || session.signal.aborted) return;
+      const view = server.snapshot();
+      if (!view.device) return show("请先重新配对");
+      if (line.trim() === "list") return listHeld();
+      const match = /^(resume|discard)\s+([1-9]\d*)$/.exec(line.trim());
+      const job = match && view.deferred[Number(match[2]) - 1];
+      if (!job) return show("输入 list 查看待恢复任务");
+      const discard = match[1] === "discard";
+      if (!discard && view.running) return show("请等待当前任务结束");
+      if (
+        !(await approve(
+          discard
+            ? "丢弃这条恢复记录？已执行的改动会保留。"
+            : "从头执行此任务？请先核对项目中已有的改动。",
+          job.text,
+        ))
+      )
+        return;
+      try {
+        server.recover(job.taskId, discard);
+        listHeld();
+      } catch (error) {
+        show(visible(error.message));
+      }
+    });
+  }
   return server;
 }
 
@@ -161,9 +227,15 @@ if (import.meta.main) {
     console.error("仅支持交互终端");
     process.exitCode = 1;
   } else {
-    let terminal;
+    let terminal, recovery;
     try {
       const options = await serverOptions(directory, host);
+      if (process.env.ASSISTANT_RECOVERY_KEY !== undefined) {
+        const encoded = process.env.ASSISTANT_RECOVERY_KEY;
+        delete process.env.ASSISTANT_RECOVERY_KEY;
+        recovery = serverRecovery(options.root, encoded);
+        options.recovery = recovery;
+      }
       terminal = createInterface({
         input: process.stdin,
         output: process.stdout,
@@ -171,6 +243,7 @@ if (import.meta.main) {
       await serveProject(options, terminal, console.log);
     } catch (error) {
       terminal?.close();
+      recovery?.close();
       console.error(visible(error.message));
       process.exitCode = 1;
     }
