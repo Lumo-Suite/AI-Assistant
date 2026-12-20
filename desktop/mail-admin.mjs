@@ -6,7 +6,7 @@ import { saveModel, testModel } from "./model-settings.mjs";
 
 const lifetime = 15 * 60 * 1000;
 const token = () => randomBytes(32).toString("base64url");
-const supported = Object.keys(providers).filter((name) => providers[name]);
+const supported = Object.keys(providers);
 
 export async function openMailAdmin({
   db,
@@ -87,12 +87,15 @@ export async function openMailAdmin({
         hasKey: !!secret,
       })),
     providers: supported,
-    accounts: db.list("account").map(({ id, provider, address, revision }) => ({
-      id,
-      provider,
-      address,
-      revision: revision ?? id,
-    })),
+    accounts: db
+      .list("account")
+      .map(({ id, provider, address, host, revision }) => ({
+        id,
+        provider,
+        address,
+        host,
+        revision: revision ?? id,
+      })),
   });
   const server = createServer({ requestTimeout: 15000 }, async (req, res) => {
     const reply = (status, data, type = "application/json") => {
@@ -235,6 +238,7 @@ export async function openMailAdmin({
         }
         data.provider = row.provider;
         data.address = row.address;
+        data.host = row.host;
       } else if (data.op !== "add") return deny();
       if (
         !supported.includes(data.provider) ||
@@ -244,7 +248,14 @@ export async function openMailAdmin({
         !data.password.trim()
       )
         return reply(400, { error: "请检查邮件服务、地址和授权码" });
-      const account = normalizeAccount(data);
+      let account;
+      try {
+        account = normalizeAccount(data);
+      } catch {
+        return reply(400, {
+          error: "请检查邮箱地址和 IMAP 主机名，主机名不含协议、端口或路径",
+        });
+      }
       if (
         data.op === "add" &&
         db

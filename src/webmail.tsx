@@ -22,10 +22,12 @@ import {
   Unplug,
 } from "lucide-react";
 import "./webmail.css";
+import { ImapFields } from "./ImapFields";
 
 type Account = {
   id: string;
   address: string;
+  host: string;
   provider: string;
   revision: string;
 };
@@ -73,6 +75,8 @@ function Page() {
   const [closed, close] = useState(false);
   const [busy, wait] = useState(false);
   const [editing, edit] = useState<Account>();
+  const [newProvider, chooseProvider] = useState("Gmail");
+  const provider = editing?.provider ?? newProvider;
   const [view, switchView] = useState("邮箱管理");
   const [remote, updateRemote] = useState<Remote | null>();
   const [profile, select] = useState<Model>();
@@ -122,6 +126,7 @@ function Page() {
       if (op === "modelTest") return show("连接成功");
       const { accounts, providers, expires, models, activeModel } = result;
       set({ accounts, providers, expires, models, activeModel });
+      chooseProvider(providers[0]);
       edit(undefined);
       select(undefined);
       show(
@@ -185,6 +190,17 @@ function Page() {
     e.preventDefault();
     const form = e.currentTarget;
     const values = Object.fromEntries(new FormData(form));
+    if (
+      provider === "自定义 IMAP" &&
+      !confirm(
+        "向 " +
+          String(values.host).trim().toLowerCase() +
+          "（TLS 993）提交 " +
+          values.address +
+          " 的授权码进行验证？",
+      )
+    )
+      return;
     (form.elements.namedItem("password") as HTMLInputElement).value = "";
     void send(editing ? "update" : "add", { ...values, ...editing });
   }
@@ -232,6 +248,7 @@ function Page() {
                   onClick={() => {
                     if (value === view) return;
                     switchView(value);
+                    chooseProvider(state.providers[0]);
                     edit(undefined);
                     select(undefined);
                     warn("");
@@ -390,7 +407,9 @@ function Page() {
                       <Mail />
                       <div className="identity">
                         <b>{a.address}</b>
-                        <small>{a.provider}</small>
+                        <small>
+                          {a.provider === "自定义 IMAP" ? a.host : a.provider}
+                        </small>
                       </div>
                       {state.providers.includes(a.provider) && (
                         <button
@@ -414,6 +433,9 @@ function Page() {
                             confirm(
                               "移除本机连接 " +
                                 a.address +
+                                "（" +
+                                a.host +
+                                "）" +
                                 "？邮箱原件和服务商授权保持不变。",
                             )
                           )
@@ -440,7 +462,12 @@ function Page() {
                       邮件服务
                       <select
                         name="provider"
-                        defaultValue={editing?.provider}
+                        value={provider}
+                        onChange={(e) => {
+                          chooseProvider(e.target.value);
+                          warn("");
+                          show("");
+                        }}
                         disabled={!!editing}
                       >
                         {state.providers.map((name) => (
@@ -460,16 +487,11 @@ function Page() {
                         required
                       />
                     </label>
-                    <label>
-                      应用专用密码或邮箱授权码
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        name="password"
-                        required
-                        maxLength={1024}
-                      />
-                    </label>
+                    <ImapFields
+                      key={provider}
+                      provider={provider}
+                      savedHost={editing?.host}
+                    />
                     <small>
                       <LockKeyhole />
                       IMAP · TLS 993 · 系统钥匙串加密

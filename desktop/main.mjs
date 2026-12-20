@@ -712,7 +712,12 @@ function start() {
           cities: cityOptions,
           accounts: db
             .list("account")
-            .map(({ id, provider, address }) => ({ id, provider, address })),
+            .map(({ id, provider, address, host }) => ({
+              id,
+              provider,
+              address,
+              host,
+            })),
           skills: await readdir(join(home, "skills")),
           login: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
           prefs: preferences(),

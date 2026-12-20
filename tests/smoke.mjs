@@ -216,6 +216,15 @@ try {
   await page.getByText("添加邮箱", { exact: true }).first().click();
   const provider = page.locator("select[name=provider]");
   assert.equal(await provider.inputValue(), "Gmail");
+  const mailSecret = page.locator(".account-form input[type=password]");
+  await mailSecret.fill("sample");
+  await provider.selectOption("自定义 IMAP");
+  assert.equal(await mailSecret.inputValue(), "");
+  const host = page.locator(".account-form input[name=host]");
+  await host.fill("imap.example.invalid");
+  await mailSecret.fill("sample");
+  await host.fill("imap.other.invalid");
+  assert.equal(await mailSecret.inputValue(), "");
   await provider.selectOption("Outlook / Microsoft 365");
   assert.equal(
     await page.locator(".account-form input[type=password]").count(),

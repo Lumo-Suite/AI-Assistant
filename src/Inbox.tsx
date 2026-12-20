@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { call, dateText, remove, type State } from "./api";
 import { classifyMail, mailCategories } from "../desktop/travel.mjs";
 import { Reminder } from "./Reminder";
+import { ImapFields } from "./ImapFields";
 import {
   Star,
   MailOpen,
@@ -28,7 +29,14 @@ type Message = {
   flagged: boolean;
   account: string;
 };
-type Account = { id: string; address: string };
+type Account = {
+  id: string;
+  address: string;
+  host?: string;
+  provider?: string;
+};
+const accountLabel = (a: Account) =>
+  a.provider === "自定义 IMAP" ? a.address + " · " + a.host : a.address;
 const label = (e: unknown) => String(e).split("Error: ").at(-1);
 const key = (m: Message) => [m.account, m.validity, m.id].join("/");
 
@@ -98,22 +106,7 @@ function Connect({ state, close }: { state: State; close: () => void }) {
                 placeholder="name@example.com"
               />
             </label>
-            {provider === "自定义 IMAP" && (
-              <label>
-                IMAP 主机 · TLS 993
-                <input required name="host" placeholder="imap.example.com" />
-              </label>
-            )}
-            <label>
-              应用专用密码或邮箱授权码
-              <input
-                key={provider}
-                required
-                name="password"
-                type="password"
-                autoComplete="off"
-              />
-            </label>
+            <ImapFields key={provider} provider={provider} />
             <button className="primary" disabled={busy}>
               {busy ? "验证中…" : "验证并添加"}
             </button>
@@ -131,7 +124,7 @@ function Connect({ state, close }: { state: State; close: () => void }) {
       </button>
       {state.accounts.map((a) => (
         <div className="row" key={a.id}>
-          <span>{a.address}</span>
+          <span>{accountLabel(a)}</span>
           <button title="断开账号" onClick={() => remove(a.id)}>
             <Trash2 />
           </button>
@@ -200,8 +193,10 @@ export function Inbox({
     ...state.accounts,
     { id: "apple", address: "Apple Mail · 系统账户" },
   ];
-  const name = (m: Message) =>
-    accounts.find((a) => a.id === m.account)?.address;
+  const name = (m: Message) => {
+    const source = accounts.find((a) => a.id === m.account);
+    return source && accountLabel(source);
+  };
   function reset(id: string) {
     generation.current++;
     select(id);
@@ -234,7 +229,7 @@ export function Inbox({
       errors: string[] = [];
     results.forEach((result, i) => {
       if (result.status === "fulfilled") rows.push(...result.value);
-      else errors.push(targets[i].address + " · " + label(result.reason));
+      else errors.push(accountLabel(targets[i]) + " · " + label(result.reason));
     });
     summary(
       rows.length
@@ -454,7 +449,7 @@ export function Inbox({
           )}
           {accounts.map((a) => (
             <option key={a.id} value={a.id}>
-              {a.address}
+              {accountLabel(a)}
             </option>
           ))}
         </select>

@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build && swiftc -O native/Assistant.swift -o dist/assistant-native",
     "start": "pnpm build && electron .",
     "test": "node --test tests/*.test.mjs",
+    "test:admin": "node --test tests/check-imap-admin.mjs tests/check-mail-admin.mjs",
     "package": "pnpm build && electron-builder --mac dmg --arm64",
     "smoke": "node tests/smoke.mjs"
   },

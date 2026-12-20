@@ -36,6 +36,8 @@ const waiting = new Promise((resolve) => {
 const cleanup = [];
 const context = { after: (fn) => cleanup.unshift(fn) };
 let remote;
+const customHost = "imap.team.example.invalid";
+const verified = [];
 const admin = await openMailAdmin({
   db,
   getRemote: () => remote,
@@ -50,7 +52,11 @@ const admin = await openMailAdmin({
     encryptString: (value) => Buffer.from("fixture-" + value),
   },
   verify: async (account, password) => {
-    assert.equal(account.host, "imap.gmail.com");
+    verified.push(account.host);
+    assert.equal(
+      account.host,
+      account.provider === "Gmail" ? "imap.gmail.com" : customHost,
+    );
     if (password === "invalid") throw Error("Rejected");
     if (password === "delayed") {
       started();
@@ -97,6 +103,42 @@ try {
   const updated = db.list("account")[0];
   assert.equal(updated.id, original.id);
   assert.notEqual(updated.secret, original.secret);
+  const provider = page.getByLabel("邮件服务");
+  const host = page.getByLabel(/IMAP 主机/);
+  const approve = () => page.once("dialog", (d) => d.accept());
+  await secret.fill("stale");
+  await provider.selectOption("自定义 IMAP");
+  assert.equal(await secret.inputValue(), "");
+  await host.fill("imap..invalid");
+  const before = verified.length;
+  approve();
+  await add("malformed");
+  await page.getByText(/主机名不含/).waitFor();
+  assert.equal(verified.length, before);
+  await secret.fill("stale");
+  await host.fill(customHost.toUpperCase());
+  assert.equal(await secret.inputValue(), "");
+  page.once("dialog", (d) => d.dismiss());
+  await add("cancel");
+  assert.equal(verified.length, before);
+  approve();
+  await add("custom");
+  const customRow = page.locator(".row").filter({ hasText: customHost });
+  await customRow.waitFor();
+  assert.equal(verified.at(-1), customHost);
+  assert.equal(db.list("account").length, 2);
+  const custom = db.list("account").find((x) => x.host === customHost);
+  assert.equal(custom.address, updated.address);
+  await customRow.getByTitle("更新授权").click();
+  assert.equal(await host.isEditable(), false);
+  assert.equal(await host.inputValue(), customHost);
+  assert.equal(await secret.inputValue(), "");
+  await secret.fill("invalid");
+  approve();
+  await button("验证并更新").click();
+  await page.getByText(/未能保存/).waitFor();
+  assert.deepEqual(db.get(custom.id), custom);
+  assert.equal(await secret.inputValue(), "");
   for (const width of [1200, 320]) {
     await page.setViewportSize({ width, height: 800 });
     assert.equal(
@@ -105,10 +147,20 @@ try {
     );
     if (process.env.MAIL_QA_IMAGES)
       await page.screenshot({
-        path: join(process.env.MAIL_QA_IMAGES, width + ".png"),
+        path: join(process.env.MAIL_QA_IMAGES, "custom" + width + ".png"),
         fullPage: true,
       });
   }
+  await secret.fill("updated");
+  approve();
+  await button("验证并更新").click();
+  await page.getByText("授权已更新").waitFor();
+  assert.notEqual(db.get(custom.id).secret, custom.secret);
+  assert.deepEqual(db.get(updated.id), updated);
+  approve();
+  await customRow.getByTitle("移除连接").click();
+  await customRow.waitFor({ state: "detached" });
+  assert.deepEqual(db.list("account"), [updated]);
   page.once("dialog", (d) => d.dismiss());
   await page.getByTitle("移除连接").click();
   assert.equal(db.list("account").length, 1);
@@ -116,12 +168,11 @@ try {
   await page.getByTitle("移除连接").click();
   await page.getByText("本机连接已移除").waitFor();
   assert.equal(db.list("account").length, 0);
-  assert.equal(changes, 3);
+  assert.equal(changes, 6);
   await button("模型服务").click();
   const name = page.getByLabel("模型名称");
   const endpoint = page.getByLabel("服务地址");
   const key = page.getByLabel("API Key");
-  const approve = () => page.once("dialog", (d) => d.accept());
   await endpoint.fill(url);
   await name.fill("local");
   await key.fill("sample");

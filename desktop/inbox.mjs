@@ -17,13 +17,19 @@ export const providers = {
 };
 export function normalizeAccount(data) {
   if (!Object.hasOwn(providers, data.provider)) throw Error("请选择邮件服务");
-  const host = providers[data.provider] || data.host?.trim()?.toLowerCase();
+  const host =
+    providers[data.provider] ||
+    (typeof data.host === "string" ? data.host.trim().toLowerCase() : "");
   const address = String(data.address || "")
     .trim()
     .toLowerCase();
   if (
     !host ||
-    !/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(host) ||
+    host.length > 253 ||
+    !/\.[a-z]{2,}$/.test(host) ||
+    !host
+      .split(".")
+      .every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part)) ||
     !/^[^<>\s@]+@[^<>\s@]+$/.test(address)
   )
     throw Error("请检查 IMAP 地址和邮箱");
