@@ -1,0 +1,15 @@
+name: storage_commit
+description: Confirm pending Android preference writes before committing dependent SQLite changes.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: ^3.13.1
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.lumosuite.storage_commit
+        pluginClass: StorageCommitPlugin

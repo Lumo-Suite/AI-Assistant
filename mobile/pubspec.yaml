@@ -31,6 +31,8 @@ dependencies:
   workmanager: ^0.10.10
   gmail_background:
     path: plugins/gmail_background
+  storage_commit:
+    path: plugins/storage_commit
   flutter_secure_storage: ^11.2.0
   sqflite: ^2.4.7
   flutter_local_notifications: 22.3.3

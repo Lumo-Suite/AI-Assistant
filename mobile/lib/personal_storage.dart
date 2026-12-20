@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
@@ -108,6 +110,15 @@ class PersonalStorage extends SharedPreferencesAsync {
     ),
   );
   static final _cipher = AesGcm.with256bits();
+  static Future<void> _commitKeys() async {
+    if (Platform.isAndroid &&
+        await const MethodChannel('assistant/storage_commit')
+                .invokeMethod<bool>('flush') !=
+            true) {
+      throw const FormatException('密钥未能写入设备，请检查可用空间后重试');
+    }
+  }
+
   final _seen = <String, int>{};
   static const _managed = {ledgerKey, Agenda.key, meetingDraftKey};
   Future<Database> open() async => openDatabase(
@@ -134,7 +145,14 @@ class PersonalStorage extends SharedPreferencesAsync {
   Future<SecretKey> _key(Transaction tx) async {
     final active = await _activeName(tx);
     final stored = await secure.read(key: active);
-    if (stored != null) return SecretKey(base64Decode(stored));
+    if (stored != null) {
+      // An unsuccessful first commit can leave a value in Android's memory cache.
+      if (Platform.isAndroid &&
+          (await tx.query('versions', limit: 1)).isEmpty) {
+        await _commitKeys();
+      }
+      return SecretKey(base64Decode(stored));
+    }
     if ((await tx.query('versions', limit: 1)).isNotEmpty) {
       throw const FormatException('无法取得本机数据密钥');
     }
@@ -143,6 +161,7 @@ class PersonalStorage extends SharedPreferencesAsync {
       key: active,
       value: base64Encode(await key.extractBytes()),
     );
+    await _commitKeys();
     return key;
   }
 
@@ -164,6 +183,7 @@ class PersonalStorage extends SharedPreferencesAsync {
       final fresh = await _cipher.newSecretKey();
       final encoded = base64Encode(await fresh.extractBytes());
       await secure.write(key: target, value: encoded);
+      await _commitKeys();
       if (await secure.read(key: target) != encoded) {
         throw const FormatException('新密钥校验失败');
       }
@@ -225,6 +245,7 @@ class PersonalStorage extends SharedPreferencesAsync {
           }
           if (await secure.read(key: key) != null) return false;
         }
+        await _commitKeys();
         await afterKeyRemoval?.call();
         await tx.delete('key_retirements');
         return true;
@@ -487,6 +508,7 @@ class PersonalStorage extends SharedPreferencesAsync {
       if (seed != null) return DeviceKey.create(base64Decode(seed));
       final device = await DeviceKey.create();
       await secure.write(key: key, value: base64Encode(await device.seed()));
+      await _commitKeys();
       return device;
     });
   }

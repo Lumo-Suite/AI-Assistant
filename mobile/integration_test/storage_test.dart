@@ -25,6 +25,7 @@ import 'package:flutter/material.dart'
         MaterialPageRoute,
         TextField;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
@@ -594,6 +595,42 @@ void main() {
       );
       expect(await storage().getString(ledgerKey), raw);
     },
+  );
+  testWidgets(
+    'failed Android key writes never advance the ledger or retire keys early',
+    (t) async {
+      final api = storage();
+      final messenger = t.binding.defaultBinaryMessenger;
+      const channel = MethodChannel('assistant/storage_commit');
+      final raw = jsonEncode(Book([], {}));
+      await api.getString(ledgerKey);
+      messenger.setMockMethodCallHandler(channel, (_) async => false);
+      await expectLater(api.setString(ledgerKey, raw), throwsFormatException);
+      await expectLater(api.setString(ledgerKey, raw), throwsFormatException);
+      expect(await api.versions(ledgerKey), isEmpty);
+      messenger.setMockMethodCallHandler(channel, null);
+      await api.setString(ledgerKey, raw);
+      messenger.setMockMethodCallHandler(channel, (_) async => false);
+      await expectLater(api.rotateKey(), throwsFormatException);
+      expect(await api.lastRotation(), isNull);
+      expect(await api.getString(ledgerKey), raw);
+      messenger.setMockMethodCallHandler(channel, null);
+      final interrupted = PersonalStorage(
+        name: name,
+        legacyPrefix: name,
+        beforeKeyRemoval: () async {
+          messenger.setMockMethodCallHandler(channel, (_) async => false);
+        },
+      );
+      expect(await interrupted.rotateKey(), isFalse);
+      final db = await api.open();
+      expect(await db.query('key_retirements'), hasLength(1));
+      messenger.setMockMethodCallHandler(channel, null);
+      expect(await api.retryKeyCleanup(), isTrue);
+      expect(await db.query('key_retirements'), isEmpty);
+      expect(await api.getString(ledgerKey), raw);
+    },
+    skip: !Platform.isAndroid,
   );
   testWidgets(
     'key rotation preserves old versions, peers and grants across interruption',
