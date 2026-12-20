@@ -9,6 +9,7 @@ import 'package:ai_assistant/travel_kit.dart';
 import 'package:ai_assistant/travel_kit_page.dart';
 import 'package:ai_assistant/travel_weather.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -31,6 +32,86 @@ void main() {
     ),
   );
   const tokyo = City('东京', '日本', 'JP', '东京', 'Asia/Tokyo', 35.6, 139.7);
+  test(
+    'translation follows the exact official article and stays out of exports',
+    () {
+      final link = borderSources['GB']!.values.first;
+      final now = DateTime.now();
+      BorderGuide guide(String text, [String? updated]) =>
+          BorderGuide(link, updated, now, [text]);
+      final old = guide('Passport').translated(['护照']);
+      final kit = TravelKit.decode(order);
+      kit.guides[link] = old;
+      final saved = Reservation.decode(kit.save(order));
+      final reopened = TravelKit.decode(saved).guides[link]!;
+      expect(reopened.chinese, ['护照']);
+      expect(itineraryCalendar([saved]), isNot(contains('护照')));
+      expect(old.refreshed(guide('Passport')).chinese, ['护照']);
+      expect(old.refreshed(guide('Visa')).chinese, isNull);
+      expect(old.refreshed(guide('Passport', '2026-12-20')).chinese, isNull);
+      expect(
+        BorderGuide.decode({
+          ...old.toJson(),
+          'chinese': ['bad', 'extra'],
+        }).chinese,
+        isNull,
+      );
+      expect(() => old.translated([' ']), throwsFormatException);
+    },
+  );
+  testWidgets(
+    'phone saves bilingual guide on back and reopens without a model or network',
+    (t) async {
+      t.view.physicalSize = const Size(320, 568);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final kit = TravelKit.decode(order)..select(tokyo);
+      final link = borderSources['JP']!.values.first;
+      kit.guides[link] = BorderGuide(link, null, DateTime.now(), [
+        'Check your passport.',
+      ]);
+      final store = TestStore()..rows.add(kit.save(order));
+      const channel = MethodChannel('assistant/translation');
+      final calls = <String>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add(call.method);
+        if (call.method == 'availability') return 'installed';
+        expect(call.arguments['lines'], ['Check your passport.']);
+        return ['请核对护照。'];
+      });
+      await t.pumpWidget(MaterialApp(home: ItineraryPage(store: store)));
+      await t.pumpAndSettle();
+      Future<void> tap(String value) async {
+        final f = find.text(value);
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap('出行准备');
+      await tap('入境与过境查验');
+      await tap('整份译为中文');
+      expect(find.text('请核对护照。'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await tap('保存并返回');
+      expect(
+        TravelKit.decode(Reservation.decode(store.rows.single))
+            .guides[link]!
+            .chinese,
+        ['请核对护照。'],
+      );
+      await tap('出行准备');
+      await tap('入境与过境查验');
+      expect(find.text('请核对护照。'), findsOneWidget);
+      expect(find.text('Check your passport.'), findsOneWidget);
+      expect(calls, ['availability', 'translate']);
+      expect(t.takeException(), isNull);
+    },
+  );
   Future<BorderGuide> parse(String code, String markup) => fetchBorder(
     MockClient(
       (_) async => http.Response.bytes(

@@ -15,6 +15,8 @@ import 'package:ai_assistant/airport_board.dart';
 import 'package:ai_assistant/flight_link.dart';
 import 'package:ai_assistant/morning.dart';
 import 'package:ai_assistant/travel_weather.dart';
+import 'package:ai_assistant/border_guide.dart';
+import 'package:ai_assistant/travel_kit.dart';
 import 'package:ai_assistant/transfer_booking.dart';
 import 'package:ai_assistant/hotel_booking.dart';
 import 'package:http/http.dart' as http;
@@ -35,6 +37,55 @@ import 'package:sqflite/sqflite.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'bilingual entry guidance reopens encrypted and is removed with its trip',
+    (t) async {
+      final name = 'test.guide.${DateTime.now().microsecondsSinceEpoch}';
+      final path = '${await getDatabasesPath()}/$name.db';
+      final store = DeviceMemoryStore(name: name);
+      final order = Reservation.decode(
+        Reservation.revise(
+          Leg(LegKind.hotel, LegState.booked, {
+            '订单号': 'TEST-123',
+            '名称': '酒店',
+            '来源': '测试',
+            '出发地': '东京',
+            '开始': '2027-12-19 15:00',
+            '结束': '2027-12-21 11:00',
+            '开始时区': 'Asia/Tokyo',
+            '结束时区': 'Asia/Tokyo',
+          }),
+        ),
+      );
+      final kit = TravelKit.decode(order);
+      final url = borderSources['JP']!.values.first;
+      const source = 'Check your passport.';
+      const chinese = '请核对护照。';
+      kit.guides[url] = BorderGuide(url, null, DateTime.now(), [
+        source,
+      ]).translated([chinese]);
+      try {
+        await store.write(null, kit.save(order));
+        final db = await openDatabase(path);
+        final payload =
+            (await db.query('records')).single['payload'] as List<int>;
+        final raw = utf8.decode(payload, allowMalformed: true);
+        expect(raw, isNot(contains(source)));
+        expect(raw, isNot(contains(chinese)));
+        await db.close();
+        final reopened = DeviceMemoryStore(name: name);
+        final row = (await reopened.read()).single;
+        final guide = TravelKit.decode(Reservation.decode(row)).guides[url]!;
+        expect(guide.paragraphs.single, source);
+        expect(guide.chinese!.single, chinese);
+        await reopened.write(row, null);
+        expect(await store.read(), isEmpty);
+      } finally {
+        await deleteDatabase(path);
+        await const FlutterSecureStorage().delete(key: name);
+      }
+    },
+  );
   testWidgets(
     'concurrent hotel orders and lost confirmation leave one encrypted pending receipt',
     (tester) async {

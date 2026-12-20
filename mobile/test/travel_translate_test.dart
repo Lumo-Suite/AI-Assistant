@@ -11,6 +11,34 @@ void main() {
   late List<MethodCall> calls;
   late FakeSpeech speech;
   late bool partial;
+  testWidgets(
+    'guide translation requires installed models and rejects a partial second batch',
+    (t) async {
+      final input = ['a' * 1500, 'b' * 1500, 'c' * 1500];
+      var status = 'download';
+      var incomplete = true;
+      final batches = <int>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(translation, (
+        call,
+      ) async {
+        expect(call.arguments['source'], 'en');
+        expect(call.arguments['target'], 'zh');
+        if (call.method == 'availability') return status;
+        expect(call.method, 'translate');
+        final n = (call.arguments['lines'] as List).length;
+        batches.add(n);
+        if (n == 1 && incomplete) return <String>[];
+        return n == 1 ? ['丙'] : ['甲', '乙'];
+      });
+      await expectLater(translateGuide(input), throwsFormatException);
+      expect(batches, isEmpty);
+      status = 'installed';
+      await expectLater(translateGuide(input), throwsFormatException);
+      incomplete = false;
+      expect(await translateGuide(input), ['甲', '乙', '丙']);
+      expect(batches, [2, 1, 2, 1]);
+    },
+  );
   Future<void> start(WidgetTester t) async {
     calls = [];
     partial = false;

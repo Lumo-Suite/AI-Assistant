@@ -123,23 +123,59 @@ String? _published(String raw) {
 }
 
 class BorderGuide {
-  BorderGuide(this.url, this.updated, this.checked, this.paragraphs);
+  BorderGuide(
+    this.url,
+    this.updated,
+    this.checked,
+    this.paragraphs, {
+    this.chinese,
+  });
   final String url;
   final String? updated;
   final DateTime checked;
   final List<String> paragraphs;
+  final List<String>? chinese;
+
+  BorderGuide translated(List<String>? lines) {
+    if (lines != null &&
+        (lines.length != paragraphs.length ||
+            lines.any((s) => s.trim().isEmpty || s.length > 6000))) {
+      throw const FormatException('译文不完整或过长，请分段核对');
+    }
+    return BorderGuide(url, updated, checked, paragraphs, chinese: lines);
+  }
+
+  BorderGuide refreshed(BorderGuide next) =>
+      url == next.url &&
+          updated == next.updated &&
+          paragraphs.length == next.paragraphs.length &&
+          paragraphs.indexed.every(
+            (item) => next.paragraphs[item.$1] == item.$2,
+          )
+      ? next.translated(chinese)
+      : next;
   Map<String, dynamic> toJson() => {
     'url': url,
     'updated': updated,
     'checked': checked.toIso8601String(),
     'paragraphs': paragraphs,
+    if (chinese != null) 'chinese': chinese,
   };
-  factory BorderGuide.decode(Map<String, dynamic> value) => BorderGuide(
-    value['url'],
-    value['updated'],
-    DateTime.parse(value['checked']),
-    List<String>.from(value['paragraphs']),
-  );
+  factory BorderGuide.decode(Map<String, dynamic> value) {
+    final original = BorderGuide(
+      value['url'],
+      value['updated'],
+      DateTime.parse(value['checked']),
+      List<String>.from(value['paragraphs']),
+    );
+    final lines = value['chinese'];
+    if (lines is! List || lines.any((line) => line is! String)) return original;
+    try {
+      return original.translated(List<String>.from(lines));
+    } on FormatException {
+      return original;
+    }
+  }
 }
 
 Future<BorderGuide> fetchBorder(http.Client client, String link) async {

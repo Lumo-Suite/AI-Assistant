@@ -19,6 +19,47 @@ enum TravelLanguage {
   final String label, locale;
 }
 
+const _translation = MethodChannel('assistant/translation');
+
+Future<List<String>> translateGuide(List<String> paragraphs) async {
+  const languages = {'source': 'en', 'target': 'zh'};
+  final status = await _translation.invokeMethod<String>(
+    'availability',
+    languages,
+  );
+  if (status != 'installed') {
+    throw FormatException(
+      status == 'unsupported' ? '设备不支持英译中' : '英译中语言包未就绪，请先在旅行翻译中准备语言包',
+    );
+  }
+  final result = <String>[];
+  var batch = <String>[];
+  var size = 0;
+  Future<void> send() async {
+    final translated = await _translation.invokeListMethod<String>(
+      'translate',
+      {...languages, 'lines': batch},
+    );
+    if (translated == null ||
+        translated.length != batch.length ||
+        translated.any((line) => line.trim().isEmpty)) {
+      throw const FormatException('译文不完整，请重试');
+    }
+    result.addAll(translated);
+    batch = [];
+    size = 0;
+  }
+
+  for (final line in paragraphs) {
+    if (line.length > 4000) throw const FormatException('单段原文超过 4000 字');
+    if (size + line.length > 4000 || batch.length == 60) await send();
+    batch.add(line);
+    size += line.length;
+  }
+  if (batch.isNotEmpty) await send();
+  return result;
+}
+
 class TravelTranslate extends StatefulWidget {
   const TravelTranslate({
     super.key,
@@ -53,7 +94,7 @@ class _TravelTranslateState extends State<TravelTranslate> {
   String? error;
   String? model;
   bool confirmingDownload = false;
-  static const translation = MethodChannel('assistant/translation');
+  static const translation = _translation;
   Future<void> checkModel() => run(() async {
     final args = {'source': source.name, 'target': target.name};
     model = null;

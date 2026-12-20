@@ -33,6 +33,8 @@ class _TravelKitPageState extends State<TravelKitPage> {
   List<City> results = [];
   TravelKit? draft;
   bool busy = false;
+  bool modified = false;
+  bool saving = false;
   String? error;
   String? borderCountry;
   bool bordersOpen = false;
@@ -50,7 +52,7 @@ class _TravelKitPageState extends State<TravelKitPage> {
       tilePadding: EdgeInsets.zero,
       leading: const Icon(LucideIcons.bookOpenCheck),
       title: const Text('入境与过境查验'),
-      subtitle: Text('已存 ${kit.guides.length} 份官方摘录'),
+      subtitle: Text('官方摘录 ${kit.guides.length} 份'),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (saved.isNotEmpty)
@@ -93,7 +95,9 @@ class _TravelKitPageState extends State<TravelKitPage> {
                       client,
                       e.value,
                     ).timeout(const Duration(seconds: 18));
-                    kit.guides[e.value] = guide;
+                    kit.guides[e.value] =
+                        kit.guides[e.value]?.refreshed(guide) ?? guide;
+                    modified = true;
                   }),
           ),
           if (kit.guides[e.value] case final guide?) ...[
@@ -104,10 +108,43 @@ class _TravelKitPageState extends State<TravelKitPage> {
               '官网更新时间 · ${guide.updated ?? "未标注"}\n查验 · ${localStamp(guide.checked)}',
             ),
             SelectableText(guide.url),
-            for (final line in guide.paragraphs)
+            Wrap(
+              children: [
+                TextButton.icon(
+                  icon: const Icon(LucideIcons.languages),
+                  label: Text(guide.chinese == null ? '整份译为中文' : '重新翻译'),
+                  onPressed: busy
+                      ? null
+                      : () => run(() async {
+                          final lines = await translateGuide(guide.paragraphs);
+                          kit.guides[e.value] = guide.translated(lines);
+                          modified = true;
+                        }),
+                ),
+                if (guide.chinese != null)
+                  IconButton(
+                    tooltip: '移除中文译文',
+                    icon: const Icon(LucideIcons.eraser),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            kit.guides[e.value] = guide.translated(null);
+                            modified = true;
+                          }),
+                  ),
+                IconButton(
+                  tooltip: '移除官方摘录',
+                  icon: const Icon(LucideIcons.trash2),
+                  onPressed: busy ? null : () => removeGuide(kit, e.key, guide),
+                ),
+              ],
+            ),
+            if (guide.chinese != null) const Text('机器翻译仅供参考，入境要求以官方原文为准'),
+            for (final (i, line) in guide.paragraphs.indexed)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(line),
+                title: Text(guide.chinese?[i] ?? line),
+                subtitle: guide.chinese == null ? null : Text(line),
                 trailing: IconButton(
                   tooltip: '翻译摘录',
                   icon: const Icon(LucideIcons.languages),
@@ -162,11 +199,76 @@ class _TravelKitPageState extends State<TravelKitPage> {
     draft = TravelKit.decode(widget.order);
     notes.text = draft!.notes;
   });
+  Future<void> removeGuide(
+    TravelKit kit,
+    String name,
+    BorderGuide guide,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('移除摘录和译文？'),
+        content: Text(name),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('移除'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      setState(() {
+        kit.guides.remove(guide.url);
+        modified = true;
+      });
+    }
+  }
+
   Future<void> save(TravelKit kit) => run(() async {
-    final next = kit.save(widget.order);
-    await widget.store.write(widget.order.record, next);
-    if (mounted) Navigator.pop(context);
+    saving = true;
+    try {
+      final next = kit.save(widget.order);
+      await widget.store.write(widget.order.record, next);
+      if (mounted) Navigator.pop(context);
+    } finally {
+      saving = false;
+    }
   });
+
+  Future<void> leave(TravelKit kit) async {
+    if (saving) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('离线资料尚未保存'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('继续编辑'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'discard'),
+            child: const Text('放弃修改'),
+          ),
+          if (!busy && kit.revision == widget.order.history.length)
+            FilledButton.icon(
+              icon: const Icon(LucideIcons.save),
+              onPressed: () => Navigator.pop(ctx, 'save'),
+              label: const Text('保存并返回'),
+            ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'save') await save(kit);
+    if (choice == 'discard' && mounted) Navigator.pop(context);
+  }
+
   Future<void> translate(TravelKit kit) async {
     final text = await Navigator.push<String>(
       context,
@@ -182,6 +284,7 @@ class _TravelKitPageState extends State<TravelKitPage> {
     }
     setState(() {
       notes.text = kit.notes = next;
+      modified = true;
       error = null;
     });
   }
@@ -194,6 +297,7 @@ class _TravelKitPageState extends State<TravelKitPage> {
   Future<void> fetch(TravelKit kit) => run(() async {
     kit.weather = await getForecast(client, kit.city!);
     kit.fetched = DateTime.now();
+    modified = true;
   });
   Future<void> date(TravelKit kit, bool start) async {
     final value = await chooseDay(context, start ? kit.start : kit.end);
@@ -202,10 +306,12 @@ class _TravelKitPageState extends State<TravelKitPage> {
       error = null;
       if (start) {
         kit.setStart(value);
+        modified = true;
       } else if (value.isBefore(kit.start)) {
         error = '结束日不能早于起始日';
       } else {
         kit.end = value;
+        modified = true;
       }
     });
   }
@@ -226,7 +332,14 @@ class _TravelKitPageState extends State<TravelKitPage> {
           }),
   );
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    canPop: !modified && !saving,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped && draft != null) leave(draft!);
+    },
+    child: page(context),
+  );
+  Widget page(BuildContext context) {
     final kit = draft;
     final city = kit?.city;
     final order = widget.order;
@@ -291,9 +404,10 @@ class _TravelKitPageState extends State<TravelKitPage> {
                         icon: const Icon(LucideIcons.check),
                         onPressed: busy
                             ? null
-                            : () => setState(
-                                () => kit.revision = order.history.length,
-                              ),
+                            : () => setState(() {
+                                kit.revision = order.history.length;
+                                modified = true;
+                              }),
                       ),
                     ),
                   Wrap(
@@ -337,6 +451,7 @@ class _TravelKitPageState extends State<TravelKitPage> {
                           ? null
                           : () => setState(() {
                               kit.select(item);
+                              modified = true;
                               borderCountry = null;
                               query.clear();
                               results = [];
@@ -388,6 +503,7 @@ class _TravelKitPageState extends State<TravelKitPage> {
                       onChanged: busy
                           ? null
                           : (v) => setState(() {
+                              modified = true;
                               if (v == true) {
                                 kit.checked.add(task);
                               } else {
@@ -405,7 +521,10 @@ class _TravelKitPageState extends State<TravelKitPage> {
                       labelText: '离线备注',
                       hintText: '入境要求、查验时间、紧急联系和住宿地址',
                     ),
-                    onChanged: (v) => kit.notes = v,
+                    onChanged: (v) => setState(() {
+                      kit.notes = v;
+                      modified = true;
+                    }),
                   ),
                 ],
               ],
