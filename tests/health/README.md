@@ -28,3 +28,19 @@ zip -qj "$out/test.apk" "$out/classes.dex"
 3. 拒绝体重授权后应提示未获得读取权限。授权后应显示昨天最后一次体重 67.2 kg。
 4. 在 Health Connect 撤销助理的步数权限。重新打开助理，拒绝步数授权，确认无旧步数，其他三项仍可读取。
 5. 读取睡眠后返回系统桌面，待应用进入后台再打开，确认结果清空。结束后删除专用模拟器和本次临时构建目录。
+
+## 体检报告导入
+
+使用全新的 Android 15 模拟器，在仓库根目录执行以下命令。将设备编号替换为专用模拟器的实际编号。测试使用独立数据库，无需安装 Health QA 或申请系统健康权限。
+
+```sh
+export ANDROID_SERIAL=emulator-5592
+adb push tests/health/report-qa.txt /sdcard/Download/report-qa.txt
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/report-qa.txt
+cd mobile
+flutter test -d "$ANDROID_SERIAL" --dart-define=ISOLATED_LAB_PICKER_TEST=true integration_test/lab_picker_test.dart -r expanded
+```
+
+系统文件选择器打开后选择下载目录的 `report-qa.txt`。测试检查重新授权、错误密码、固定成员、两项异常结果、原件摘要和未解锁视图。完成后删除临时模拟器。
+
+单栏及双栏图片识别可在 Android 或 iOS 模拟器上单独验证。在 `mobile` 运行 `flutter test -d <设备编号> integration_test/lab_ocr_test.dart -r expanded`。测试绘制合成报告并调用原生 OCR。

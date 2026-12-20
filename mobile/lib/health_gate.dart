@@ -154,6 +154,7 @@ class _HealthGateState extends State<HealthGate> {
   Widget build(BuildContext context) {
     final session = access;
     if (session != null) {
+      final opened = generation;
       final plans = session.plans(care);
       final reports = session.reports(labs);
       return switch (widget.section) {
@@ -166,9 +167,13 @@ class _HealthGateState extends State<HealthGate> {
           store: reports,
           member: session.name,
           initialFile: pending?.$2,
+          isCurrent: () => mounted && access == session && generation == opened,
           onReturn: (file) {
             // The system picker may hide the app. Resume only after this member unlocks again.
-            if (mounted && session.name != null && access == null) {
+            if (mounted &&
+                session.name != null &&
+                access == null &&
+                generation == opened + 1) {
               setState(() => pending = (session.name!, file));
             }
           },

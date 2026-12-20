@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -147,6 +148,11 @@ String labRows(List<dynamic> boxes) {
       ),
   ]..sort((a, b) => a.y.compareTo(b.y));
   final lines = <String>[];
+  final heading = RegExp(
+    r'^(?:检验项目|检测项目|项目名称|项目|test|analyte)$',
+    caseSensitive: false,
+  );
+  num? divider;
   for (var start = 0; start < cells.length;) {
     final first = cells[start];
     var end = start + 1;
@@ -156,10 +162,46 @@ String labRows(List<dynamic> boxes) {
       end++;
     }
     final row = cells.sublist(start, end)..sort((a, b) => a.x.compareTo(b.x));
-    lines.add(row.map((e) => e.text).join(' '));
+    // Repeated headings mark side-by-side panels. Keep incomplete lines
+    // separate too, so a value can never borrow the other panel's range.
+    final starts = [
+      for (final (i, cell) in row.indexed)
+        if (heading.hasMatch(cell.text.trim())) i,
+    ];
+    if (starts.isNotEmpty &&
+        row.any(
+          (e) => RegExp(r'结果|result', caseSensitive: false).hasMatch(e.text),
+        )) {
+      divider = starts.length == 2
+          ? (row[starts.last - 1].x + row[starts.last].x) / 2
+          : null;
+    }
+    final split = divider == null ? -1 : row.indexWhere((e) => e.x >= divider!);
+    if (split > 0) {
+      lines.add(row.take(split).map((e) => e.text).join(' '));
+      lines.add(row.skip(split).map((e) => e.text).join(' '));
+    } else {
+      lines.add(row.map((e) => e.text).join(' '));
+    }
     start = end;
   }
   return lines.join('\n');
+}
+
+Future<Uint8List> readLabFile(
+  Stream<Uint8List> chunks,
+  bool Function() active,
+) async {
+  final bytes = BytesBuilder(copy: false);
+  await for (final chunk in chunks) {
+    if (!active()) throw const FormatException('请重新解锁成员');
+    if (chunk.length > maxFileSize - bytes.length) {
+      throw const FormatException('文件超过 10 MB');
+    }
+    bytes.add(chunk);
+  }
+  if (bytes.isEmpty) throw const FormatException('原件为空');
+  return bytes.takeBytes();
 }
 
 Future<String> labText(String name, Uint8List bytes) async {

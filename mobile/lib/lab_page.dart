@@ -18,11 +18,13 @@ class LabPage extends StatefulWidget {
     this.member,
     this.initialFile,
     this.onReturn,
+    this.isCurrent,
   });
   final FileMemoryStore? store;
   final String? member;
   final PlatformFile? initialFile;
   final ValueChanged<PlatformFile>? onReturn;
+  final bool Function()? isCurrent;
   @override
   State<LabPage> createState() => _LabPageState();
 }
@@ -34,6 +36,7 @@ class _LabPageState extends State<LabPage> {
   String? member;
   String? error;
   bool busy = false;
+  bool get current => mounted && (widget.isCurrent?.call() ?? true);
   @override
   void initState() {
     super.initState();
@@ -50,6 +53,7 @@ class _LabPageState extends State<LabPage> {
     });
     try {
       await task();
+      if (!current) return;
       final rows = (await store.read()).map(LabReport.new).toList()
         ..sort((a, b) => b.record.date.compareTo(a.record.date));
       if (mounted) {
@@ -76,7 +80,7 @@ class _LabPageState extends State<LabPage> {
     final onReturn = widget.onReturn;
     final picks = await FilePicker.pickFiles(type: FileType.any);
     if (picks.isEmpty) return;
-    if (!mounted) {
+    if (!current) {
       onReturn?.call(picks.single);
       return;
     }
@@ -84,12 +88,15 @@ class _LabPageState extends State<LabPage> {
   }
 
   Future<void> review(PlatformFile file) async {
-    if ((await file.length() ?? 0) > maxFileSize) {
-      throw const FormatException('文件超过 10 MB');
+    final size = await file.length();
+    if (!current) return;
+    if (size != null && (size < 1 || size > maxFileSize)) {
+      throw const FormatException('请确认文件可读，大小在 10 MB 以内');
     }
-    final bytes = await file.readAsBytes();
+    final bytes = await readLabFile(file.readAsByteStream(), () => current);
+    if (!current) return;
     final text = await labText(file.name, bytes);
-    if (!mounted) return;
+    if (!mounted || !current) return;
     final report = await Navigator.push<Memory>(
       context,
       MaterialPageRoute(
@@ -101,7 +108,7 @@ class _LabPageState extends State<LabPage> {
         ),
       ),
     );
-    if (report != null && mounted) {
+    if (report != null && current) {
       await store.attach(report, bytes);
       member = report.source;
     }
@@ -125,12 +132,12 @@ class _LabPageState extends State<LabPage> {
         ],
       ),
     );
-    if (!mounted || ok != true) return;
+    if (!current || ok != true) return;
     if (remove) {
       await store.write(row, null);
     } else {
       final bytes = await store.original(row);
-      if (mounted) {
+      if (current) {
         await FilePicker.saveFile(
           fileName: row.fileName!.replaceAll(
             RegExp(r'[\\/:*?"<>|\x00-\x1f]'),

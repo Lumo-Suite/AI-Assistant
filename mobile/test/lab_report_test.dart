@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:ai_assistant/lab_report.dart';
 import 'package:ai_assistant/lab_page.dart';
@@ -8,6 +9,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'deadline_test.dart' show PrivateFiles;
 
 void main() {
+  test(
+    'report streams enforce actual size and stop after member lock',
+    () async {
+      final chunk = Uint8List.fromList([1, 2]);
+      expect(
+        await readLabFile(Stream.fromIterable([chunk, chunk]), () => true),
+        [1, 2, 1, 2],
+      );
+      await expectLater(
+        readLabFile(const Stream.empty(), () => true),
+        throwsFormatException,
+      );
+      await expectLater(
+        readLabFile(
+          Stream.fromIterable([chunk, Uint8List(10 * 1024 * 1024)]),
+          () => true,
+        ),
+        throwsFormatException,
+      );
+      var checks = 0;
+      await expectLater(
+        readLabFile(
+          Stream.fromIterable([chunk, chunk, chunk]),
+          () => ++checks == 1,
+        ),
+        throwsFormatException,
+      );
+      expect(checks, 2);
+    },
+  );
   LabReport report(int year, String member, String line) => LabReport(
     LabReport.create(
       owner: member,
@@ -80,6 +111,25 @@ void main() {
     expect(find.textContaining('108.0'), findsNothing);
     expect(store.reads, 0);
     expect(tester.takeException(), isNull);
+  });
+  test('two panels never combine incomplete rows and a new header resets the layout', () {
+    final rows = [
+      ['项目', '结果', '单位', '参考范围', '项目', '结果', '参考范围', '单位'],
+      ['血红蛋白', '155', 'g/L', '115-150', '血糖', '4.8', '3.9-6.1', 'mmol/L'],
+      ['血红蛋白', '155', 'g/L', '', '', '', '115-150', ''],
+      ['检验项目', '结果', '单位', '', '', '', '', '参考范围'],
+      ['血红蛋白', '142', 'g/L', '', '', '', '', '115-150'],
+    ];
+    final lines = labRows([
+      for (final (y, row) in rows.indexed)
+        for (final (x, text) in row.indexed)
+          if (text.isNotEmpty) [text, x * 50, y * 20, 10],
+    ]).split('\n');
+    expect(lines.map(LabValue.parse).nonNulls.map((v) => v.line), [
+      '血红蛋白 155.0 g/L 115.0 ~ 150.0',
+      '血糖 4.8 mmol/L 3.9 ~ 6.1',
+      '血红蛋白 142.0 g/L 115.0 ~ 150.0',
+    ]);
   });
   test('latest comparable past result only, isolated by person and unit', () {
     final current = report(2026, 'A', '血红蛋白 151 g/L 115~150');
