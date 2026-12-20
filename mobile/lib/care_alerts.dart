@@ -16,6 +16,24 @@ List<tz.TZDateTime> careDates(Iterable<Care> rows, tz.TZDateTime now) {
     if (row.paused || time == null) continue;
     final start = DateTime.utc(time.year, time.month, time.day);
     final elapsed = today.difference(start).inDays;
+    if (row.additionalMinutes.isNotEmpty) {
+      final first = elapsed > 0 ? elapsed : 0;
+      for (var i = first; i == first || i - elapsed <= 28; i++) {
+        for (final minute in row.dailyMinutes) {
+          if (i == 0 && minute < time.hour * 60 + time.minute) continue;
+          final at = tz.TZDateTime(
+            now.location,
+            time.year,
+            time.month,
+            time.day + i,
+            minute ~/ 60,
+            minute % 60,
+          );
+          if (at.isAfter(now)) slots.add(at);
+        }
+      }
+      continue;
+    }
     if (row.week case final week?) {
       // Iterate local calendar days so a change in UTC offset cannot shift a workout.
       final first = elapsed > 0 ? elapsed : 0;
@@ -51,6 +69,31 @@ List<tz.TZDateTime> careDates(Iterable<Care> rows, tz.TZDateTime now) {
     } while (offset - elapsed <= 28);
   }
   return slots.toList()..sort();
+}
+
+List<tz.TZDateTime> scheduledCareDates(
+  List<Care> rows,
+  tz.TZDateTime now,
+  List<tz.TZDateTime> all,
+) {
+  if (all.length <= DailyAlert.careLimit) return all;
+  final reserved = <tz.TZDateTime>{};
+  for (final row in rows) {
+    if (row.kind == CareKind.medicine || row.kind == CareKind.visit) {
+      final next = careDates([row], now).firstOrNull;
+      if (next != null) reserved.add(next);
+    }
+  }
+  final dates = all
+      .where(reserved.contains)
+      .take(DailyAlert.careLimit)
+      .toList();
+  dates.addAll(
+    all
+        .where((date) => !reserved.contains(date))
+        .take(DailyAlert.careLimit - dates.length),
+  );
+  return dates..sort();
 }
 
 typedef CareAlertStatus = ({bool enabled, int scheduled, int pending});
@@ -95,7 +138,7 @@ class CareAlerts {
     final rows = (await store.read()).map(Care.decode).toList();
     final now = tz.TZDateTime.now(location);
     final all = careDates(rows, now);
-    final dates = all.take(DailyAlert.careLimit).toList();
+    final dates = scheduledCareDates(rows, now, all);
     final first = previous != true;
     if (first) await prefs.setBool(key, false);
     try {

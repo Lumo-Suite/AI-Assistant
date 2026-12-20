@@ -13,6 +13,48 @@ import 'package:timezone/timezone.dart' as tz;
 import 'knowledge_test.dart' show TestStore;
 
 void main() {
+  test('daily times keep local hours and reserve upcoming clinical alerts when slots fill', () {
+    zones.initializeTimeZones();
+    final loc = tz.getLocation('America/New_York');
+    final now = tz.TZDateTime(loc, 2026, 3, 7, 10);
+    final plan = Care(
+      CareKind.water,
+      '饮水',
+      '本人',
+      DateTime(2026, 3, 5, 8),
+      interval: 1,
+      additionalMinutes: [660, 900, 1200],
+    );
+    final visit = Care(CareKind.visit, '复查', '本人', DateTime(2026, 4, 30, 9));
+    final medication = Care(
+      CareKind.medicine,
+      '按医嘱',
+      '本人',
+      DateTime(2026, 3, 25, 9),
+      interval: 1,
+      additionalMinutes: [990],
+    );
+    final rows = [plan, plan, visit, medication];
+    final all = careDates(rows, now);
+    expect(all.first, tz.TZDateTime(loc, 2026, 3, 7, 11));
+    expect(all.where((d) => d.day == 8 && d.month == 3).map((d) => d.hour), [
+      8,
+      11,
+      15,
+      20,
+    ]);
+    final selected = scheduledCareDates(rows, now, all);
+    expect(selected, hasLength(48));
+    expect(selected.toSet(), hasLength(48));
+    expect(selected.first, all.first);
+    expect(selected.last, tz.TZDateTime(loc, 2026, 4, 30, 9));
+    expect(selected, contains(tz.TZDateTime(loc, 2026, 3, 25, 9)));
+    expect(careDates([plan.change(paused: true)], now), isEmpty);
+    expect(
+      careDates([plan.complete(DateTime(2026, 3, 7, 11, 5))], now).first,
+      tz.TZDateTime(loc, 2026, 3, 7, 15),
+    );
+  });
   test('custom workouts schedule only selected local days across DST', () {
     zones.initializeTimeZones();
     final loc = tz.getLocation('America/New_York');

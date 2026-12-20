@@ -871,10 +871,19 @@ void main() {
       date,
       week: ExerciseWeek(61, [1, 3, 5]),
     ).complete(date).record();
+    final breaks = Care(
+      CareKind.move,
+      '活动',
+      '本人',
+      date,
+      interval: 1,
+      additionalMinutes: [840, 660],
+    ).complete(DateTime(2026, 12, 18, 11, 5)).record();
     try {
       await stores[0].attach(report, bytes);
       await stores[1].write(null, task);
       await stores[1].write(null, exercise);
+      await stores[1].write(null, breaks);
       for (final store in stores.take(2)) {
         final db = await openDatabase(
           '${await getDatabasesPath()}/${store.name}.db',
@@ -885,7 +894,11 @@ void main() {
       expect(LabReport(item).values.single.value, 132);
       expect(await stores[0].original(item), orderedEquals(bytes));
       final plans = (await stores[1].read()).map(Care.decode).toList();
-      expect(plans, hasLength(2));
+      expect(plans, hasLength(3));
+      final multi = plans.singleWhere((e) => e.kind == CareKind.move);
+      expect(multi.dailyMinutes, [480, 660, 840]);
+      expect(multi.times, [DateTime(2026, 12, 18, 11, 5)]);
+      expect(multi.next, DateTime(2026, 12, 18, 14));
       expect(
         plans.singleWhere((e) => e.kind == CareKind.water).times.single,
         date,
@@ -895,7 +908,10 @@ void main() {
       expect(recovered.times.single, date);
       expect(recovered.next, DateTime(2026, 12, 21, 8));
       expect(await stores[2].read(), isEmpty);
-      expect(library(memories: [item, task, exercise], entries: []), isEmpty);
+      expect(
+        library(memories: [item, task, exercise, breaks], entries: []),
+        isEmpty,
+      );
       await stores[0].write(item, null);
       await expectLater(stores[0].original(item), throwsFormatException);
     } finally {

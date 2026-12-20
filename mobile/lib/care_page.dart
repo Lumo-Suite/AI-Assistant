@@ -148,6 +148,49 @@ class _CarePageState extends State<CarePage> {
   }
 
   String stamp(DateTime date) => date.toString().substring(0, 16);
+  Future<void> recordCompletion(Care row, {bool earlier = false}) async {
+    DateTime? actual;
+    if (earlier) {
+      final due = row.next!;
+      final now = DateTime.now();
+      if (!row.due(now)) return;
+      final date = await showDatePicker(
+        context: context,
+        initialDate: due,
+        firstDate: due,
+        lastDate: now,
+        helpText: '实际完成日期',
+      );
+      if (date == null || !mounted) return;
+      final time = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(due),
+        helpText: '实际完成时间',
+      );
+      if (time == null || !mounted) return;
+      actual = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
+      );
+      if (actual.hour != time.hour || actual.minute != time.minute) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('该时刻在设备时区不存在，请重新选择')));
+        return;
+      }
+    }
+    try {
+      await write(row, row.complete(DateTime.now(), actual: actual));
+    } on FormatException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -239,6 +282,8 @@ class _CarePageState extends State<CarePage> {
                       subtitle: Text(
                         [
                           r.kind.label,
+                          if (r.additionalMinutes.isNotEmpty)
+                            '每日 · ${r.dailyMinutes.map((m) => TimeOfDay(hour: m ~/ 60, minute: m % 60).format(context)).join("、")}',
                           if (r.week case final w?) ...[
                             '每周 ${w.minutes} 分钟 · ${w.summary}',
                             if (!r.paused && r.next != null)
@@ -265,15 +310,22 @@ class _CarePageState extends State<CarePage> {
                         Wrap(
                           spacing: 8,
                           children: [
-                            if (r.due(now))
+                            if (r.due(now)) ...[
                               FilledButton.icon(
                                 onPressed: busy
                                     ? null
-                                    : () =>
-                                          write(r, r.complete(DateTime.now())),
+                                    : () => recordCompletion(r),
                                 icon: const Icon(LucideIcons.check),
                                 label: const Text('记录完成'),
                               ),
+                              TextButton.icon(
+                                onPressed: busy
+                                    ? null
+                                    : () => recordCompletion(r, earlier: true),
+                                icon: const Icon(LucideIcons.history),
+                                label: const Text('补录时间'),
+                              ),
+                            ],
                             if (r.next != null)
                               IconButton(
                                 icon: Icon(
@@ -335,6 +387,27 @@ class _CareFormState extends State<CareForm> {
   String title = '', cost = '';
   final grams = ['', '', '', ''];
   int interval = 0;
+  final extra = <int>{};
+  int get primaryMinute => time.hour * 60 + time.minute;
+  bool get multiple => kind.supportsMultiple && interval == 1;
+  Future<void> pickTime({bool add = false}) async {
+    final chosen = await showTimePicker(context: context, initialTime: time);
+    if (!mounted || chosen == null) return;
+    final minute = chosen.hour * 60 + chosen.minute;
+    setState(() {
+      if (extra.contains(minute) || (add && minute == primaryMinute)) {
+        error = '该时刻已存在';
+        return;
+      }
+      error = null;
+      if (add) {
+        extra.add(minute);
+      } else {
+        time = chosen;
+      }
+    });
+  }
+
   bool customWeek = false;
   final weekdays = <int>{};
   String weeklyMinutes = '';
@@ -359,11 +432,19 @@ class _CareFormState extends State<CareForm> {
   void save() {
     try {
       double value(int i) => double.tryParse(grams[i]) ?? double.nan;
+      final minutes = [primaryMinute, if (multiple) ...extra]..sort();
       final r = Care(
         kind,
         title.trim(),
         owner.trim(),
-        DateTime(date.year, date.month, date.day, time.hour, time.minute),
+        DateTime(
+          date.year,
+          date.month,
+          date.day,
+          minutes.first ~/ 60,
+          minutes.first % 60,
+        ),
+        additionalMinutes: minutes.skip(1),
         interval: kind.scheduled && exerciseWeek == null ? interval : 0,
         week: exerciseWeek,
         meal: kind == CareKind.meal
@@ -411,7 +492,11 @@ class _CareFormState extends State<CareForm> {
                   for (final k in CareKind.values)
                     DropdownMenuItem(value: k, child: Text(k.label)),
                 ],
-                onChanged: (v) => setState(() => kind = v!),
+                onChanged: (v) => setState(() {
+                  if (v != kind) extra.clear();
+                  kind = v!;
+                  error = null;
+                }),
               ),
               if (widget.fixed)
                 Text('成员 · $owner')
@@ -431,13 +516,7 @@ class _CareFormState extends State<CareForm> {
                 contentPadding: EdgeInsets.zero,
                 title: Text(time.format(context)),
                 trailing: const Icon(LucideIcons.clock),
-                onTap: () async {
-                  final d = await showTimePicker(
-                    context: context,
-                    initialTime: time,
-                  );
-                  if (d != null && mounted) setState(() => time = d);
-                },
+                onTap: () => pickTime(),
               ),
               if (kind == CareKind.exercise)
                 SwitchListTile(
@@ -488,8 +567,41 @@ class _CareFormState extends State<CareForm> {
                     }.entries)
                       DropdownMenuItem(value: e.key, child: Text(e.value)),
                   ],
-                  onChanged: (v) => setState(() => interval = v!),
+                  onChanged: (v) => setState(() {
+                    interval = v!;
+                    if (interval != 1) extra.clear();
+                    error = null;
+                  }),
                 ),
+              if (multiple) ...[
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final m in (extra.toList()..sort()))
+                      InputChip(
+                        label: Text(
+                          TimeOfDay(
+                            hour: m ~/ 60,
+                            minute: m % 60,
+                          ).format(context),
+                        ),
+                        onDeleted: () => setState(() {
+                          extra.remove(m);
+                          error = null;
+                        }),
+                      ),
+                    if (extra.length < 11)
+                      TextButton.icon(
+                        onPressed: () => pickTime(add: true),
+                        icon: const Icon(LucideIcons.clockPlus),
+                        label: const Text('添加提醒时刻'),
+                      ),
+                  ],
+                ),
+                if (kind == CareKind.medicine)
+                  const Text('用药安排请遵医嘱。系统通知可能延迟，请勿依赖它作为唯一提醒。'),
+              ],
               if (kind == CareKind.meal)
                 for (final (i, label) in [
                   '食用重量（克）',
