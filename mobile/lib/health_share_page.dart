@@ -37,7 +37,7 @@ class _HealthSharePageState extends State<HealthSharePage> {
     lifecycle = AppLifecycleListener(
       onHide: () {
         generation++;
-        if (sending && !busy) {
+        if (sending && !busy && ModalRoute.of(context)?.isCurrent == true) {
           Navigator.pop(context);
         } else {
           setState(() {

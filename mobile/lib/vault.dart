@@ -19,6 +19,9 @@ Future<List<int>> _derive((String, List<int>) input) async {
   return key.extractBytes();
 }
 
+Future<List<int>> derivePasswordBytes(String password, List<int> salt) =>
+    compute(_derive, (password, salt));
+
 class Vault {
   Vault._(this._key, this._salt);
   static const prefix = 'AI-LEDGER-1.';
@@ -29,7 +32,7 @@ class Vault {
     if (password.trim().length < 10) throw const FormatException('密码至少 10 位');
     final random = Random.secure();
     final salt = List<int>.generate(16, (_) => random.nextInt(256));
-    return Vault._(SecretKey(await compute(_derive, (password, salt))), salt);
+    return Vault._(SecretKey(await derivePasswordBytes(password, salt)), salt);
   }
 
   Future<String> seal(Book book) async {
@@ -47,7 +50,7 @@ class Vault {
     if (bytes.length < 45) throw const FormatException('备份不完整');
     final salt = bytes.sublist(0, 16);
     final vault = Vault._(
-      SecretKey(await compute(_derive, (password, salt))),
+      SecretKey(await derivePasswordBytes(password, salt)),
       salt,
     );
     return (vault, await vault.readVersion(raw));

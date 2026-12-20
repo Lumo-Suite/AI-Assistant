@@ -12,8 +12,10 @@ import 'memory_store.dart';
 import 'planner.dart';
 
 class CarePage extends StatefulWidget {
-  const CarePage({super.key, this.store});
+  const CarePage({super.key, this.store, this.alertStore, this.member});
   final MemoryStore? store;
+  final MemoryStore? alertStore;
+  final String? member;
   @override
   State<CarePage> createState() => _CarePageState();
 }
@@ -29,7 +31,10 @@ class _CarePageState extends State<CarePage> {
     if (!DailyAlert.supported) return;
     if (enable != null && mounted) setState(() => busy = true);
     try {
-      final next = await CareAlerts.sync(store, enable: enable);
+      final next = await CareAlerts.sync(
+        widget.alertStore ?? store,
+        enable: enable,
+      );
       if (mounted) {
         setState(() {
           alerts = next;
@@ -95,11 +100,11 @@ class _CarePageState extends State<CarePage> {
     try {
       await store.write(old?.original, next?.record());
       await load();
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           busy = false;
-          error = '保存失败，请刷新记录';
+          error = e is FormatException ? e.message : '保存失败，请刷新记录';
         });
       }
     }
@@ -129,7 +134,12 @@ class _CarePageState extends State<CarePage> {
   Future<void> create() async {
     final value = await Navigator.push<Care>(
       context,
-      MaterialPageRoute(builder: (_) => CareForm(owner: owner ?? '本人')),
+      MaterialPageRoute(
+        builder: (_) => CareForm(
+          owner: widget.member ?? owner ?? '本人',
+          fixed: widget.member != null,
+        ),
+      ),
     );
     if (value != null && mounted) {
       await write(null, value);
@@ -197,7 +207,12 @@ class _CarePageState extends State<CarePage> {
                         color: Theme.of(context).colorScheme.error,
                       ),
                     ),
-                  if (rows.isNotEmpty)
+                  if (widget.member != null)
+                    Text(
+                      widget.member!,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    )
+                  else if (rows.isNotEmpty)
                     DropdownButton<String>(
                       isExpanded: true,
                       value: owner ?? '',
@@ -308,8 +323,9 @@ class _CarePageState extends State<CarePage> {
 }
 
 class CareForm extends StatefulWidget {
-  const CareForm({super.key, required this.owner});
+  const CareForm({super.key, required this.owner, this.fixed = false});
   final String owner;
+  final bool fixed;
   @override
   State<CareForm> createState() => _CareFormState();
 }
@@ -397,7 +413,10 @@ class _CareFormState extends State<CareForm> {
                 ],
                 onChanged: (v) => setState(() => kind = v!),
               ),
-              field('成员', owner, (s) => owner = s),
+              if (widget.fixed)
+                Text('成员 · $owner')
+              else
+                field('成员', owner, (s) => owner = s),
               field('内容与目标', title, (s) => title = s),
               ListTile(
                 contentPadding: EdgeInsets.zero,

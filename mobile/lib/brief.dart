@@ -16,7 +16,7 @@ import 'flight_link.dart';
 import 'itinerary_page.dart';
 import 'daily_alert.dart';
 import 'care.dart';
-import 'care_page.dart';
+import 'health_gate.dart';
 import 'ledger.dart';
 import 'mail_sync.dart';
 import 'vault.dart';
@@ -860,7 +860,10 @@ class _BriefState extends State<Brief> {
                         await Navigator.push<void>(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => CarePage(store: healthStore),
+                            builder: (_) => HealthGate(
+                              HealthSection.plans,
+                              care: healthStore,
+                            ),
                           ),
                         );
                         if (mounted) await refresh();

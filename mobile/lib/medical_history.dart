@@ -8,8 +8,9 @@ import 'lab_report.dart';
 import 'memory_store.dart';
 
 class MedicalHistory extends StatefulWidget {
-  const MedicalHistory({super.key, this.care, this.labs});
+  const MedicalHistory({super.key, this.care, this.labs, this.member});
   final MemoryStore? care, labs;
+  final String? member;
   @override
   State<MedicalHistory> createState() => _MedicalHistoryState();
 }
@@ -20,7 +21,7 @@ class _MedicalHistoryState extends State<MedicalHistory> {
   late final care = widget.care ?? careStore();
   late final labs = widget.labs ?? DeviceMemoryStore(name: 'assistant.lab.v1');
   List<_Entry> records = [];
-  String? member;
+  late String? member = widget.member;
   int? year;
   bool busy = false, failed = false;
   int generation = 0;
@@ -153,6 +154,11 @@ class _MedicalHistoryState extends State<MedicalHistory> {
                     )
                   else if (records.isEmpty)
                     const Center(child: Text('暂无就诊、费用或体检记录'))
+                  else if (widget.member != null)
+                    Text(
+                      widget.member!,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    )
                   else
                     DropdownButton<String>(
                       isExpanded: true,

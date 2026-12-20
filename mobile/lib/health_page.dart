@@ -7,9 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'actions.dart';
 import 'agenda.dart';
-import 'care_page.dart';
-import 'medical_history.dart';
-import 'lab_page.dart';
+import 'health_gate.dart';
 
 enum Metric {
   steps('步数', '步', [HealthDataType.STEPS]),
@@ -426,7 +424,10 @@ class _HealthPageState extends State<HealthPage> with WidgetsBindingObserver {
                           clear();
                           Navigator.push<void>(
                             context,
-                            MaterialPageRoute(builder: (_) => const CarePage()),
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const HealthGate(HealthSection.plans),
+                            ),
                           );
                         },
                 ),
@@ -441,7 +442,10 @@ class _HealthPageState extends State<HealthPage> with WidgetsBindingObserver {
                           clear();
                           Navigator.push<void>(
                             context,
-                            MaterialPageRoute(builder: (_) => const LabPage()),
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const HealthGate(HealthSection.labs),
+                            ),
                           );
                         },
                 ),
@@ -457,7 +461,26 @@ class _HealthPageState extends State<HealthPage> with WidgetsBindingObserver {
                           Navigator.push<void>(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => const MedicalHistory(),
+                              builder: (_) =>
+                                  const HealthGate(HealthSection.history),
+                            ),
+                          );
+                        },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(LucideIcons.lock),
+                  title: const Text('成员隐私'),
+                  trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                  onTap: busy
+                      ? null
+                      : () {
+                          clear();
+                          Navigator.push<void>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const HealthGate(HealthSection.privacy),
                             ),
                           );
                         },

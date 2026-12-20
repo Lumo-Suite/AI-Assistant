@@ -12,8 +12,17 @@ import 'office.dart';
 import 'planner.dart';
 
 class LabPage extends StatefulWidget {
-  const LabPage({super.key, this.store});
+  const LabPage({
+    super.key,
+    this.store,
+    this.member,
+    this.initialFile,
+    this.onReturn,
+  });
   final FileMemoryStore? store;
+  final String? member;
+  final PlatformFile? initialFile;
+  final ValueChanged<PlatformFile>? onReturn;
   @override
   State<LabPage> createState() => _LabPageState();
 }
@@ -28,7 +37,9 @@ class _LabPageState extends State<LabPage> {
   @override
   void initState() {
     super.initState();
-    run(() async {});
+    run(() async {
+      if (widget.initialFile case final file?) await review(file);
+    });
   }
 
   Future<void> run(Future<void> Function() task) async {
@@ -62,9 +73,17 @@ class _LabPageState extends State<LabPage> {
   }
 
   Future<void> pick() async {
+    final onReturn = widget.onReturn;
     final picks = await FilePicker.pickFiles(type: FileType.any);
-    if (picks.isEmpty || !mounted) return;
-    final file = picks.single;
+    if (picks.isEmpty) return;
+    if (!mounted) {
+      onReturn?.call(picks.single);
+      return;
+    }
+    await review(picks.single);
+  }
+
+  Future<void> review(PlatformFile file) async {
     if ((await file.length() ?? 0) > maxFileSize) {
       throw const FormatException('文件超过 10 MB');
     }
@@ -74,7 +93,12 @@ class _LabPageState extends State<LabPage> {
     final report = await Navigator.push<Memory>(
       context,
       MaterialPageRoute(
-        builder: (_) => LabReview(name: file.name, bytes: bytes, text: text),
+        builder: (_) => LabReview(
+          name: file.name,
+          bytes: bytes,
+          text: text,
+          member: widget.member,
+        ),
       ),
     );
     if (report != null && mounted) {
@@ -210,7 +234,12 @@ class _LabPageState extends State<LabPage> {
                   ),
                 if (!busy && reports.isEmpty && error == null)
                   const Center(child: Text('暂无报告')),
-                if (reports.isNotEmpty)
+                if (widget.member != null)
+                  Text(
+                    widget.member!,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  )
+                else if (reports.isNotEmpty)
                   DropdownButton<String>(
                     isExpanded: true,
                     value: member,
@@ -271,7 +300,9 @@ class LabReview extends StatefulWidget {
     required this.name,
     required this.bytes,
     required this.text,
+    this.member,
   });
+  final String? member;
   final String name, text;
   final Uint8List bytes;
   @override
@@ -285,7 +316,7 @@ class _LabReviewState extends State<LabReview> {
       .toList();
   late final parsed = lines.map(LabValue.parse).whereType<LabValue>().toList();
   late String content = parsed.map((v) => v.line).join('\n');
-  String owner = '本人';
+  late String owner = widget.member ?? '本人';
   String? error;
   DateTime? date;
   void save() {
@@ -316,12 +347,15 @@ class _LabReviewState extends State<LabReview> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 40),
             children: [
-              TextFormField(
-                initialValue: owner,
-                maxLength: 60,
-                decoration: const InputDecoration(labelText: '成员'),
-                onChanged: (v) => owner = v,
-              ),
+              if (widget.member != null)
+                Text('成员 · $owner')
+              else
+                TextFormField(
+                  initialValue: owner,
+                  maxLength: 60,
+                  decoration: const InputDecoration(labelText: '成员'),
+                  onChanged: (v) => owner = v,
+                ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(date == null ? '报告日期' : isoDay(date!)),
