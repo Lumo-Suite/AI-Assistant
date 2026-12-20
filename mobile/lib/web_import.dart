@@ -113,26 +113,49 @@ Future<Memory> fetchPage(
 }
 
 class WebImport extends StatefulWidget {
-  const WebImport({super.key, required this.notion});
+  const WebImport({super.key, required this.notion, this.open});
   final bool notion;
+  final http.Client Function()? open;
   @override
   State<WebImport> createState() => _WebImportState();
 }
 
 class _WebImportState extends State<WebImport> {
-  final client = http.Client();
+  http.Client? request;
+  late final AppLifecycleListener lifecycle;
   final url = TextEditingController(), token = TextEditingController();
   bool busy = false;
   String? error;
   @override
+  void initState() {
+    super.initState();
+    lifecycle = AppLifecycleListener(
+      onHide: () {
+        request?.close();
+        request = null;
+        token.clear();
+        url.clear();
+        setState(() {
+          error = busy ? '读取已取消' : null;
+          busy = false;
+        });
+      },
+    );
+  }
+
+  @override
   void dispose() {
-    client.close();
+    lifecycle.dispose();
+    request?.close();
     url.dispose();
     token.dispose();
     super.dispose();
   }
 
   Future<void> read() async {
+    if (busy) return;
+    final client = request = widget.open?.call() ?? http.Client();
+    bool active() => mounted && identical(request, client);
     setState(() {
       busy = true;
       error = null;
@@ -143,9 +166,11 @@ class _WebImportState extends State<WebImport> {
         url.text,
         token: widget.notion ? token.text.trim() : null,
       );
-      if (mounted) Navigator.pop(context, result);
+      if (mounted && active() && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, result);
+      }
     } catch (e) {
-      if (mounted) {
+      if (active()) {
         setState(
           () => error =
               e is FormatException && e.message.startsWith(RegExp('[一-龥]'))
@@ -154,7 +179,9 @@ class _WebImportState extends State<WebImport> {
         );
       }
     } finally {
-      if (mounted) {
+      if (active()) {
+        client.close();
+        request = null;
         setState(() {
           token.clear();
           busy = false;

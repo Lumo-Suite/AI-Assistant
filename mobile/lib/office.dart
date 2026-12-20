@@ -119,6 +119,40 @@ String _readFile((String, Uint8List) args) {
   }
 
   void paragraphs(XmlDocument doc) {
+    bool off(String? value) =>
+        const {'0', 'false', 'off'}.contains(value?.toLowerCase());
+    // Drop whole hidden subtrees before collecting text, including nested groups.
+    final excluded = <XmlElement>{};
+    for (final node in doc.descendants.whereType<XmlElement>()) {
+      if (ext == 'docx') {
+        if (node.name.local == 'del' || node.name.local == 'moveFrom') {
+          excluded.add(node);
+        }
+        if (node.name.local == 'r') {
+          for (final properties in node.childElements.where(
+            (e) => e.name.local == 'rPr',
+          )) {
+            for (final flag in properties.childElements.where(
+              (e) => e.name.local == 'vanish',
+            )) {
+              final value = flag.attributes
+                  .where((a) => a.name.local == 'val')
+                  .firstOrNull
+                  ?.value;
+              if (!off(value)) excluded.add(node);
+            }
+          }
+        }
+      } else if (node.name.local == 'cNvPr' &&
+          node.getAttribute('hidden') != null &&
+          !off(node.getAttribute('hidden'))) {
+        final shape = node.parentElement?.parentElement;
+        if (shape != null) excluded.add(shape);
+      }
+    }
+    for (final element in excluded) {
+      element.remove();
+    }
     for (final p in doc.descendants.whereType<XmlElement>().where(
       (e) => e.name.local == 'p',
     )) {
@@ -154,27 +188,45 @@ String _readFile((String, Uint8List) args) {
               .where((e) => e.name.local == 'sldId')) {
         final path = paths[slide.getAttribute('r:id')];
         if (path == null) throw const FormatException('幻灯片索引无效');
-        paragraphs(
-          part(path.startsWith('/') ? path.substring(1) : 'ppt/$path'),
+        final page = part(
+          path.startsWith('/') ? path.substring(1) : 'ppt/$path',
         );
+        if (const {
+          '0',
+          'false',
+          'off',
+        }.contains(page.rootElement.getAttribute('show')?.toLowerCase())) {
+          continue;
+        }
+        paragraphs(page);
         line('');
       }
     case 'xlsx':
+      final visible = {
+        for (final sheet in part(
+          'xl/workbook.xml',
+        ).descendants.whereType<XmlElement>())
+          if (sheet.name.local == 'sheet' &&
+              (sheet.getAttribute('state') ?? 'visible') == 'visible')
+            sheet.getAttribute('name'),
+      };
       for (final sheet in Excel.decodeBytes(bytes).tables.values) {
+        if (!visible.contains(sheet.sheetName)) continue;
         if (sheet.maxRows * sheet.maxColumns > 300000 ||
             sheet.maxRows > 20000) {
           throw const FormatException('请拆分过大的工作表');
         }
         line('【${sheet.sheetName}】');
-        for (final row in sheet.rows) {
+        for (final (index, row) in sheet.rows.indexed) {
+          if (sheet.isRowHidden(index)) continue;
           line(
-            row
-                .map(
-                  (cell) => cell?.value is FormulaCellValue
+            [
+              for (final (column, cell) in row.indexed)
+                if (!sheet.isColumnHidden(column))
+                  cell?.value is FormulaCellValue
                       ? '[公式]'
                       : cell?.value?.toString() ?? '',
-                )
-                .join('\t'),
+            ].join('\t'),
           );
         }
       }
