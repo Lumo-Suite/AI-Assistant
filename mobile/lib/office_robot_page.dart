@@ -119,11 +119,11 @@ class _OfficeRobotPageState extends State<OfficeRobotPage> {
                 ] else if (receipt case final result?) ...[
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      result == RobotReceipt.accepted
-                          ? LucideIcons.circleCheck
-                          : LucideIcons.triangleAlert,
-                    ),
+                    leading: Icon(switch (result) {
+                      RobotReceipt.accepted => LucideIcons.circleCheck,
+                      RobotReceipt.queued => LucideIcons.clock,
+                      _ => LucideIcons.triangleAlert,
+                    }),
                     title: Text(robot.label),
                     subtitle: Text(result.label),
                   ),
@@ -141,7 +141,12 @@ class _OfficeRobotPageState extends State<OfficeRobotPage> {
                   const Divider(height: 28),
                   SelectableText(draft.text),
                   const Divider(height: 28),
-                  Text('将向该机器人所在群的所有成员发送以上内容。'),
+                  Text(switch (robot) {
+                    OfficeRobot.teams => '无法从地址确认最终收件人。请核对工作流的目标频道和其他操作。',
+                    OfficeRobot.slack =>
+                      '将发送到此 Webhook 绑定的 Slack 频道。请先核对频道和成员。',
+                    _ => '将向该机器人所在群的所有成员发送以上内容。',
+                  }),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: send,
@@ -156,6 +161,7 @@ class _OfficeRobotPageState extends State<OfficeRobotPage> {
                 ] else ...[
                   DropdownButtonFormField<OfficeRobot>(
                     initialValue: robot,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: '平台'),
                     items: [
                       for (final option in OfficeRobot.values)
@@ -174,8 +180,12 @@ class _OfficeRobotPageState extends State<OfficeRobotPage> {
                     },
                   ),
                   const SizedBox(height: 16),
-                  field(address, '机器人 Webhook 地址'),
-                  if (robot != OfficeRobot.wecom) ...[
+                  field(address, switch (robot) {
+                    OfficeRobot.teams => 'Workflows 地址（Anyone）',
+                    OfficeRobot.slack => 'Incoming Webhook 地址',
+                    _ => '机器人 Webhook 地址',
+                  }),
+                  if (robot.supportsSigning) ...[
                     const SizedBox(height: 16),
                     field(secret, '加签密钥（可选）'),
                   ],

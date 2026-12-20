@@ -171,6 +171,35 @@ void main() {
     expect(find.text('本机草稿'), findsOneWidget);
   });
   testWidgets(
+    'cancelling the Slack route leaves original meeting notes saved',
+    (t) async {
+      final state = DraftState();
+      await t.pumpWidget(
+        MaterialApp(
+          home: MeetingPage(
+            agenda: Agenda(TestDraft(state)),
+            save: (_) async => true,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      const note = '评审会议\n待办：明天发合同';
+      await t.enterText(find.byType(TextField), note);
+      await tap(t, find.text('提取纪要'));
+      await tap(t, find.byTooltip('分享会议纪要'));
+      await tap(t, find.text('群机器人 · Slack · Teams'));
+      await tap(t, find.text('飞书'));
+      await tap(t, find.text('Slack').last);
+      expect(find.text('Incoming Webhook 地址'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(shared, isEmpty);
+      expect(find.text(note), findsOneWidget);
+      expect(state.value, contains('明天发合同'));
+      expect(find.byTooltip('分享会议纪要'), findsOneWidget);
+    },
+  );
+  testWidgets(
     'share preview can cancel or hand the exact text to a selected office app',
     (t) async {
       await t.pumpWidget(

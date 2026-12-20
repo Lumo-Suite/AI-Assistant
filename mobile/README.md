@@ -1,6 +1,12 @@
 # AI Assistant 移动端 Beta 65
 
-在「会议与报告 → 分享预览 → 群机器人」选择飞书、钉钉或企业微信。填写目标群机器人的官方 Webhook 地址，飞书和钉钉开启加签时还需填写密钥。核对平台、地址尾号、指纹和全文后确认，消息会发送到机器人所在的群。应用不保存地址和密钥，切到后台清空未提交的确认。平台受理不代表成员已读，结果未知时请先到群内核对，避免重复发送。
+在「会议与报告」提取纪要或生成工作报告后，点分享图标，选择「群机器人 · Slack · Teams」。
+
+- 飞书、钉钉、企业微信使用目标群机器人的官方 Webhook 地址。飞书和钉钉开启加签时还需填写密钥。
+- Slack 使用 [Incoming Webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)。在 Slack 应用中启用该功能，选择工作区和频道后使用生成的 hooks.slack.com 地址。正文使用纯文本，不展开链接，长文在同一条消息内分段。
+- Microsoft Teams 使用 [Workflows 的 Teams Webhook 触发器](https://learn.microsoft.com/en-us/connectors/teams/#when-a-teams-webhook-request-is-received)，工作流须能将收到的 Adaptive Card 发布到目标频道。仅支持组织允许的 Anyone 模式和新版 environment.api.powerplatform.com 签名地址。持有地址的人可触发流程，请妥善保管。要求租户身份验证的工作流请改用系统分享。旧地址参见[微软迁移说明](https://learn.microsoft.com/en-us/troubleshoot/power-platform/power-automate/flow-run-issues/triggers-troubleshoot)。
+
+先到平台核实收件人和工作流动作。应用只能显示地址中的标识、指纹和发送全文，无法查询频道成员。每次确认仅发送一次，不保存地址和密钥，切到后台清空未提交的确认。Teams 工作流受理后仍可能投递失败。结果未知时请先查看频道和运行记录，避免重复发送。
 
 在账本导入菜单点「Gmail 只读导入」。登录后核对邮箱，再查询近 90 天内最多 10 封账单、收据和发票。只下载勾选的邮件正文和附件，每封上限 8 MB。核对交易、重复项和信用卡信息后再入账。退出或切后台关闭已建立的连接，不持久保存本次访问令牌。可通过「管理 Google 授权」查看和撤销应用授权。Google 端撤销同一应用的授权可能同时影响日历。
 

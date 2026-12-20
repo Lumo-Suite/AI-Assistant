@@ -22,7 +22,7 @@ Future<void> shareOffice(BuildContext context, String text) async {
         children: [
           TextButton.icon(
             icon: const Icon(LucideIcons.bot),
-            label: const Text('群机器人'),
+            label: const Text('群机器人 · Slack · Teams'),
             onPressed: () => Navigator.pop(ctx, 'robot'),
           ),
           SelectableText(text),
