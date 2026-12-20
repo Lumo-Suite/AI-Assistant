@@ -1,7 +1,8 @@
 import { _electron as electron } from "playwright-core";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { strToU8, zipSync } from "fflate";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -333,6 +334,40 @@ try {
   await page.getByText("暂无归档", { exact: true }).waitFor();
   await page.getByRole("button", { name: "资料", exact: true }).click();
   await page.getByText(/工作 · .*字符 · 私密/).waitFor();
+  const file = join(profile, "预算.xlsx");
+  writeFileSync(
+    file,
+    zipSync({
+      "xl/workbook.xml": strToU8(
+        '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="预算" r:id="main"/></sheets></workbook>',
+      ),
+      "xl/_rels/workbook.xml.rels": strToU8(
+        '<Relationships><Relationship Id="main" Target="worksheets/sheet.xml"/></Relationships>',
+      ),
+      "xl/worksheets/sheet.xml": strToU8(
+        '<worksheet><sheetData><row><c t="inlineStr"><is><t>办公费用</t></is></c><c><v>200</v></c></row><row hidden="1"><c><v>hidden-value</v></c></row></sheetData></worksheet>',
+      ),
+    }),
+  );
+  await current.app.evaluate(({ dialog }, file) => {
+    const original = dialog.showOpenDialog;
+    dialog.showOpenDialog = async (_, options) => {
+      dialog.showOpenDialog = original;
+      globalThis.officeExtensions = options.filters[0].extensions;
+      return { canceled: false, filePaths: [file] };
+    };
+  }, file);
+  await page.getByRole("button", { name: "导入文档" }).click();
+  await page.getByText("已私密保存 · 预算.xlsx").waitFor();
+  const extensions = await current.app.evaluate(
+    () => globalThis.officeExtensions,
+  );
+  for (const ext of ["xlsx", "docx", "pptx", "pdf"])
+    assert.ok(extensions.includes(ext));
+  await page.getByRole("button", { name: "预算.xlsx", exact: true }).click();
+  const text = await preview.locator(".prose-text").textContent();
+  assert.equal(text, "【预算】\n办公费用\t200");
+  await preview.getByRole("button", { name: "关闭" }).click();
   await page.screenshot({ path: join(tmpdir(), "assistant-library.png") });
   await documentQuery.fill("合同");
   await page.getByText("没有匹配内容").waitFor();

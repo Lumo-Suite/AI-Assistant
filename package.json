@@ -54,13 +54,14 @@
     "diff": "^9.0.0",
     "imapflow": "^2.12.4",
     "mailparser": "^3.15.5",
-    "mammoth": "^1.10.0",
     "nodemailer": "^10.6.7",
     "pdf-parse": "1.1.1",
     "playwright-core": "1.56.1",
     "qrcode": "^1.5.4",
+    "saxes": "6.0.0",
     "selfsigned": "^5.5.0",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "@radix-ui/react-dialog": "^1.1.15",
@@ -69,6 +70,7 @@
     "@types/react-dom": "^19.2.0",
     "electron": "39.6.0",
     "electron-builder": "^26.0.12",
+    "fflate": "0.8.2",
     "lucide-react": "^0.552.0",
     "prettier": "^3.6.2",
     "react": "^19.2.0",

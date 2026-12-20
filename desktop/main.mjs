@@ -795,6 +795,8 @@ function start() {
                   "md",
                   "txt",
                   "docx",
+                  "xlsx",
+                  "pptx",
                   "csv",
                   "json",
                   "png",

@@ -22,6 +22,20 @@ void main() {
       for (final ext in exportExtensions) {
         final file = File('${dir.path}/test.$ext');
         await file.writeAsBytes(await exportDocument(sample, ext));
+        {
+          final desktop = await Process.run('node', [
+            '--input-type=module',
+            '-e',
+            "import { readDocument } from '../desktop/store.mjs';"
+                "process.stdout.write(await readDocument(process.argv[1]));",
+            file.path,
+          ]);
+          expect(desktop.exitCode, 0, reason: desktop.stderr);
+          expect(desktop.stdout, contains('项目 & <书面记录>'), reason: ext);
+          expect(desktop.stdout, contains('东京出差 & A<B'), reason: ext);
+          expect(desktop.stdout, contains('=SUM(1,2)'), reason: ext);
+          expect(desktop.stdout, contains('第35行'), reason: ext);
+        }
         if (ext == 'docx') {
           final parsed = await Process.run('/usr/bin/textutil', [
             '-convert',

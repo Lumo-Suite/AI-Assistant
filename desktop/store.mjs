@@ -2,18 +2,48 @@ import { DatabaseSync } from "node:sqlite";
 import { randomUUID, createHash } from "node:crypto";
 import { join, basename, extname } from "node:path";
 import { readFile, stat } from "node:fs/promises";
-import mammoth from "mammoth";
+import { officeText } from "./office.mjs";
 import pdf from "pdf-parse/lib/pdf-parse.js";
+
+async function pageText(page) {
+  const { items } = await page.getTextContent({
+    normalizeWhitespace: false,
+    disableCombineTextItems: true,
+  });
+  let text = "",
+    previous;
+  for (const item of items) {
+    if (!item.str) continue;
+    const [, , , height, x, y] = item.transform;
+    if (previous) {
+      const gap = x - previous.transform[4] - previous.width;
+      if (Math.abs(y - previous.transform[5]) > 0.5) text += "\n";
+      else if (
+        gap > Math.abs(height) * 0.15 &&
+        item.dir === "ltr" &&
+        previous.dir === "ltr" &&
+        !/\s$/.test(text) &&
+        !/^\s/.test(item.str)
+      )
+        text += " ";
+    }
+    text += item.str;
+    previous = item;
+  }
+  return text;
+}
 
 export async function readDocument(path) {
   const type = extname(path).toLowerCase();
   if ((await stat(path)).size > 25 * 1024 * 1024) throw Error("文件超过 25 MB");
   const buffer = await readFile(path);
-  if (type === ".docx") return (await mammoth.extractRawText({ buffer })).value;
-  if (type === ".pdf") return (await pdf(buffer)).text;
+  if ([".xlsx", ".pptx", ".docx"].includes(type))
+    return officeText(buffer, type);
+  if (type === ".pdf")
+    return (await pdf(buffer, { pagerender: pageText })).text;
   if ([".txt", ".md", ".csv", ".json"].includes(type))
     return buffer.toString("utf8");
-  throw Error("请选择 PDF、DOCX、Markdown、CSV、JSON 或 TXT 文件");
+  throw Error("请选择 PDF、DOCX、XLSX、PPTX、Markdown、CSV、JSON 或 TXT 文件");
 }
 export function advance(time, repeat, now) {
   if (repeat === "once") return null;
