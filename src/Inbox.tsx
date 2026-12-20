@@ -477,6 +477,7 @@ export function Inbox({
             disabled={!body}
             onClick={async () => {
               await call("archiveText", {
+                source: "mail",
                 title: selected.subject,
                 text: body,
               });

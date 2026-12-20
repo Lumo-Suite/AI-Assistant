@@ -48,7 +48,7 @@ else app.whenReady().then(start);
 function start() {
   mkdirSync(home, { recursive: true });
   mkdirSync(join(home, "skills"), { recursive: true });
-  const db = openStore(home);
+  const db = openStore(home, safeStorage);
   let mailAdmin,
     openingAdmin = false;
   let remote,
@@ -404,7 +404,16 @@ function start() {
     const item = data?.id && db.get(data.id);
     switch (action) {
       case "archiveText":
-        db.index(data.title, data.text);
+        db.index(
+          data.title,
+          data.text,
+          data.source === "mail" ? "邮件" : "会议",
+        );
+        break;
+      case "previewDocument":
+        return db.preview(data.id, data.revision);
+      case "changeDocument":
+        db.changeDocument(data);
         break;
       case "mailAdmin": {
         if (openingAdmin) return;
@@ -802,9 +811,25 @@ function start() {
         await writeFile(path, Buffer.from(data));
         return path;
       }
-      case "import":
-        for (const path of data) await db.importFile(path);
-        break;
+      case "import": {
+        const reports = [];
+        for (const path of data) {
+          try {
+            const doc = await db.importFile(path);
+            reports.push(
+              doc.duplicate
+                ? "已有相同正文 · " +
+                    doc.name +
+                    (doc.archived ? "（已归档）" : "")
+                : "已私密保存 · " + doc.name,
+            );
+          } catch (error) {
+            reports.push("未导入 · " + basename(path) + " · " + error.message);
+          }
+        }
+        emit();
+        return reports;
+      }
       case "search":
         return db.search(data);
       case "remember":

@@ -26,7 +26,9 @@ async function bridge(action, data) {
 }
 
 async function messagesFor(options, ctx) {
-  const messages = [{ role: "system", content: options.system }];
+  // A resumed DSH session can contain older system messages with revoked excerpts.
+  // Supply only the prompt built for this turn at the model boundary.
+  const messages = [{ role: "system", content: settings.prompt }];
   for (const msg of options.messages) {
     if (msg.role === "system") continue;
     const parts = [],
@@ -229,7 +231,6 @@ export function apply(ctx) {
   ctx.plugin(Prompt, {
     includeHarnessIdentity: false,
     includeRuntimeContext: false,
-    personaPrefix: settings.prompt,
   });
   ctx.plugin(Tools, {});
   if (!settings.chatOnly) {

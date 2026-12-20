@@ -24,7 +24,7 @@ export function advance(time, repeat, now) {
   } while (+date <= now);
   return +date;
 }
-export function openStore(home) {
+export function openStore(home, storage) {
   const db = new DatabaseSync(join(home, "assistant.sqlite"));
   db.exec(`
  PRAGMA journal_mode=WAL;
@@ -34,6 +34,7 @@ export function openStore(home) {
  CREATE INDEX IF NOT EXISTS tasks_by_status ON items(json_extract(data,'$.status'),updated) WHERE kind='task';
  CREATE INDEX IF NOT EXISTS active_schedules ON items(json_extract(data,'$.time')) WHERE kind='schedule' AND json_extract(data,'$.enabled')=1 AND json_extract(data,'$.done') IS NOT 1;
  CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(doc UNINDEXED,part UNINDEXED,body,tokenize='trigram');
+ CREATE TABLE IF NOT EXISTS originals(doc TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, encrypted BLOB NOT NULL);
  `);
   const get = (id) =>
     JSON.parse(
@@ -50,12 +51,12 @@ export function openStore(home) {
   function put(kind, data) {
     const item = { id: randomUUID(), ...data, kind };
     if (get(item.id) && get(item.id).kind !== kind) throw Error("记录类型冲突");
-    db.prepare("INSERT OR REPLACE INTO items VALUES(?,?,?,?)").run(
-      item.id,
-      kind,
-      JSON.stringify(item),
-      Date.now(),
-    );
+    // Replacing a document row would cascade-delete its encrypted body.
+    db.prepare(
+      kind === "doc"
+        ? "INSERT INTO items VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated"
+        : "INSERT OR REPLACE INTO items VALUES(?,?,?,?)",
+    ).run(item.id, kind, JSON.stringify(item), Date.now());
     return item;
   }
   function transaction(fn) {
@@ -105,21 +106,118 @@ export function openStore(home) {
       conflict: conflict?.id,
     });
   }
-  function index(name, content) {
+  const digest = (text) => createHash("sha256").update(text).digest("hex");
+  function seal(doc, text) {
+    if (!storage?.isEncryptionAvailable()) throw Error("系统钥匙串不可用");
+    if (text.length !== doc.size || digest(text) !== doc.hash)
+      throw Error("文档完整性校验失败");
+    const bytes = storage.encryptString(text);
+    if (storage.decryptString(bytes) !== text) throw Error("文档加密校验失败");
+    db.prepare("INSERT INTO originals VALUES(?,?)").run(doc.id, bytes);
+  }
+  function migrate(doc, text, category = "文档") {
+    if (text === undefined) {
+      const rows = db
+        .prepare("SELECT body FROM chunks WHERE doc=? ORDER BY part")
+        .all(doc.id);
+      // The old index stored 950-character slices at 850-character intervals.
+      text = rows.map(({ body }, i) => (i ? body.slice(100) : body)).join("");
+    }
+    return transaction(() => {
+      seal(doc, text);
+      db.prepare("DELETE FROM chunks WHERE doc=?").run(doc.id);
+      return put("doc", {
+        ...doc,
+        allowed: false,
+        archived: false,
+        category,
+        revision: randomUUID(),
+      });
+    });
+  }
+  if (storage)
+    for (const doc of list("doc").filter((d) => !d.revision)) {
+      try {
+        migrate(doc);
+      } catch {
+        /* Leave the original chunks intact and excluded from search. */
+      }
+    }
+  function document(id, revision) {
+    const doc = get(id);
+    if (doc?.kind !== "doc" || doc.revision !== revision)
+      throw Error("文档已变化，请重新打开");
+    return doc;
+  }
+  function preview(id, revision) {
+    const doc = document(id, revision);
+    if (!doc.revision)
+      throw Error("旧文档未通过迁移，请检查钥匙串并重启，或重新导入原件");
+    const row = db
+      .prepare("SELECT encrypted FROM originals WHERE doc=?")
+      .get(id);
+    if (!row || !storage?.isEncryptionAvailable())
+      throw Error("文档或系统钥匙串不可用");
+    const text = storage.decryptString(Buffer.from(row.encrypted));
+    if (digest(text) !== doc.hash) throw Error("文档完整性校验失败");
+    return text;
+  }
+  function index(name, content, category = "文档") {
     const text = content.trim();
     if (!text) throw Error("未识别到文字");
-    const hash = createHash("sha256").update(text).digest("hex");
+    const hash = digest(text);
     const existing = list("doc").find((d) => d.hash === hash);
-    if (existing) return existing;
+    if (existing) {
+      if (existing.revision) return { ...existing, duplicate: true };
+      return migrate(existing, text, category);
+    }
     return transaction(() => {
-      const doc = put("doc", { name, size: text.length, hash });
-      const insert = db.prepare("INSERT INTO chunks VALUES(?,?,?)");
-      for (let i = 0; i < text.length; i += 850)
-        insert.run(doc.id, i / 850 + 1, text.slice(i, i + 950));
+      const doc = put("doc", {
+        name,
+        size: text.length,
+        hash,
+        category,
+        allowed: false,
+        archived: false,
+        revision: randomUUID(),
+      });
+      seal(doc, text);
       return doc;
     });
   }
+  function changeDocument({ id, revision, action, name, category }) {
+    const doc = document(id, revision);
+    if (!doc.revision) throw Error("旧文档尚未完成迁移");
+    return transaction(() => {
+      if (action === "edit") {
+        if (
+          !name?.trim() ||
+          name.length > 255 ||
+          !category?.trim() ||
+          category.length > 32
+        )
+          throw Error("请核对文档名和分类");
+        doc.name = name.trim();
+        doc.category = category.trim();
+      } else if (action === "allow" && !doc.archived) {
+        const text = preview(id, revision);
+        db.prepare("DELETE FROM chunks WHERE doc=?").run(id);
+        const insert = db.prepare("INSERT INTO chunks VALUES(?,?,?)");
+        for (let i = 0; i < text.length; i += 850)
+          insert.run(id, i / 850 + 1, text.slice(i, i + 950));
+        doc.allowed = true;
+      } else if (["deny", "archive", "restore"].includes(action)) {
+        doc.allowed = false;
+        if (action !== "deny") doc.archived = action === "archive";
+        db.prepare("DELETE FROM chunks WHERE doc=?").run(id);
+      } else throw Error("文档操作无效");
+      return put("doc", { ...doc, revision: randomUUID() });
+    });
+  }
+  const searchable =
+    "doc IN (SELECT id FROM items WHERE kind='doc' AND json_extract(data,'$.allowed')=1 AND json_extract(data,'$.archived')=0)";
   function search(query) {
+    if (get("prefs")?.disabled?.includes("knowledge")) return [];
     const terms = [
       ...new Intl.Segmenter("zh", { granularity: "word" }).segment(query),
     ]
@@ -133,12 +231,16 @@ export function openStore(home) {
         term.length >= 3
           ? db
               .prepare(
-                "SELECT doc,part,body FROM chunks WHERE chunks MATCH ? ORDER BY rank LIMIT 5",
+                "SELECT doc,part,body FROM chunks WHERE chunks MATCH ? AND " +
+                  searchable +
+                  " ORDER BY rank LIMIT 5",
               )
               .all('"' + term.replaceAll('"', '""') + '"')
           : db
               .prepare(
-                "SELECT doc,part,body FROM chunks WHERE instr(body,?) LIMIT 5",
+                "SELECT doc,part,body FROM chunks WHERE instr(body,?) AND " +
+                  searchable +
+                  " LIMIT 5",
               )
               .all(term);
       for (const row of result) {
@@ -317,6 +419,8 @@ export function openStore(home) {
     remove,
     remember,
     index,
+    preview,
+    changeDocument,
     search,
     schedule,
     followUp,

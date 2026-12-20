@@ -11,6 +11,10 @@ import {
   Square,
   RotateCcw,
   FileText,
+  Archive,
+  ArchiveRestore,
+  LockKeyhole,
+  BookOpen,
   FolderOpen,
   Search,
   CalendarDays,
@@ -573,10 +577,151 @@ export function Memories({ state }: { state: State }) {
     </>
   );
 }
+type LibraryDoc = State["doc"][number];
+function DocumentRow({ doc }: { doc: LibraryDoc }) {
+  const [preview, show] = useState<string>();
+  const [error, warn] = useState("");
+  const ref = { id: doc.id, revision: doc.revision };
+  async function change(action: string, fields = {}) {
+    if (
+      action === "allow" &&
+      !confirm(
+        "允许助理引用《" +
+          doc.name +
+          "》？正文将加入本机全文索引，相关片段可能发往模型服务。",
+      )
+    )
+      return;
+    if (
+      action === "archive" &&
+      !confirm("归档《" + doc.name + "》并撤销引用？恢复后仍为私密。")
+    )
+      return;
+    await call("changeDocument", { ...ref, action, ...fields });
+    show(undefined);
+  }
+  return (
+    <div className="row wrap">
+      <FileText />
+      <div className="grow">
+        <button
+          className="title"
+          title="预览与编辑"
+          onClick={async () => show(await call<string>("previewDocument", ref))}
+        >
+          {doc.name}
+        </button>
+        <small>
+          {doc.category || "文档"} · {doc.size} 字符 ·{" "}
+          {!doc.revision ? "迁移未完成" : doc.allowed ? "允许引用" : "私密"}
+        </small>
+      </div>
+      {doc.revision && (
+        <>
+          {!doc.archived && (
+            <button
+              title={doc.allowed ? "撤销引用" : "允许引用"}
+              onClick={() => change(doc.allowed ? "deny" : "allow")}
+            >
+              {doc.allowed ? <LockKeyhole /> : <BookOpen />}
+              {doc.allowed ? "撤销引用" : "允许引用"}
+            </button>
+          )}
+          <button
+            title={doc.archived ? "恢复文档" : "归档文档"}
+            onClick={() => change(doc.archived ? "restore" : "archive")}
+          >
+            {doc.archived ? <ArchiveRestore /> : <Archive />}
+          </button>
+        </>
+      )}
+      <Delete id={doc.id} />
+      <Dialog.Root
+        open={preview !== undefined}
+        onOpenChange={(v) => {
+          if (!v) {
+            show(undefined);
+            warn("");
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="overlay" />
+          <Dialog.Content
+            className="modal document-preview"
+            aria-describedby={undefined}
+          >
+            <Dialog.Title>预览与编辑</Dialog.Title>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await change(
+                    "edit",
+                    Object.fromEntries(new FormData(e.currentTarget)),
+                  );
+                } catch {
+                  warn("保存失败，请检查名称和分类，或重新打开文档");
+                }
+              }}
+            >
+              <label>
+                文档名称
+                <input
+                  required
+                  name="name"
+                  defaultValue={doc.name}
+                  maxLength={255}
+                />
+              </label>
+              <label>
+                分类
+                <input
+                  required
+                  name="category"
+                  defaultValue={doc.category}
+                  maxLength={32}
+                />
+              </label>
+              <div className="prose-text">{preview}</div>
+              {error && <p role="alert">{error}</p>}
+              <div className="line">
+                <Dialog.Close asChild>
+                  <button type="button">关闭</button>
+                </Dialog.Close>
+                <button className="primary">
+                  <Check />
+                  保存
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </div>
+  );
+}
 export function Library({ state }: { state: State }) {
   const [query, search] = useState(""),
     [hits, set] = useState<Hit[]>([]);
+  const [archived, archive] = useState(false);
+  const [reports, report] = useState<string[]>([]);
+  const enabled = !state.prefs.disabled?.includes("knowledge");
+  const scope = state.doc.filter((d) => !!d.archived === archived);
+  const shown = scope.filter((d) =>
+    [d.name, d.category]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const version = JSON.stringify(scope.map((d) => [d.id, d.revision]));
+  const visible =
+    enabled && !archived && query.trim()
+      ? hits.filter((h) => scope.some((d) => d.id === h.doc && d.allowed))
+      : [];
   useEffect(() => {
+    set([]);
+    if (!query.trim() || archived || !enabled) return;
     let mounted = true;
     call<Hit[]>("search", query).then((v) => {
       if (mounted) set(v);
@@ -584,7 +729,7 @@ export function Library({ state }: { state: State }) {
     return () => {
       mounted = false;
     };
-  }, [query, state.doc.length]);
+  }, [query, version, archived, enabled]);
   return (
     <>
       <div className="line entry">
@@ -597,38 +742,62 @@ export function Library({ state }: { state: State }) {
         />
         <button
           className="primary"
-          onClick={async () => call("import", await call("files"))}
+          onClick={async () => {
+            const files = await call<string[]>("files");
+            if (!files.length) return;
+            report(await call<string[]>("import", files));
+            archive(false);
+            search("");
+          }}
         >
           <Plus />
           导入文档
         </button>
       </div>
-      {query ? (
-        hits.length ? (
-          hits.map((h, i) => (
-            <article key={i}>
-              <h3>
-                {h.name} · 第 {h.part} 段
-              </h3>
-              {h.body}
-            </article>
-          ))
-        ) : (
-          <Empty>没有匹配内容</Empty>
-        )
-      ) : state.doc.length ? (
-        state.doc.map((d) => (
-          <div className="row" key={d.id}>
-            <FileText />
-            <div className="grow">
-              {d.name}
-              <small>{d.size} 字符</small>
-            </div>
-            <Delete id={d.id} />
+      <div className="line">
+        <button
+          className={!archived ? "current" : ""}
+          aria-pressed={!archived}
+          onClick={() => archive(false)}
+        >
+          <FileText />
+          资料
+        </button>
+        <button
+          className={archived ? "current" : ""}
+          aria-pressed={archived}
+          onClick={() => archive(true)}
+        >
+          <Archive />
+          已归档
+        </button>
+        {!enabled && <small>知识检索已停用</small>}
+      </div>
+      {reports.length > 0 && (
+        <div className="line wrap">
+          <div role="status" className="grow">
+            {reports.map((s, i) => (
+              <small key={i}>{s}</small>
+            ))}
           </div>
-        ))
-      ) : (
-        <Empty>暂无文档</Empty>
+          <button onClick={() => report([])}>关闭</button>
+        </div>
+      )}
+      {shown.map((d) => (
+        <DocumentRow key={d.id + ":" + d.revision} doc={d} />
+      ))}
+      {visible.map((h, i) => (
+        <article key={i}>
+          <h3>
+            {h.name} · 第 {h.part} 段
+          </h3>
+          {h.body}
+        </article>
+      ))}
+      {!shown.length && !visible.length && (
+        <Empty>
+          {query ? "没有匹配内容" : archived ? "暂无归档" : "暂无文档"}
+        </Empty>
       )}
     </>
   );

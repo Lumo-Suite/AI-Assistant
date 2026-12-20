@@ -11,7 +11,12 @@ import { realpathSync } from "node:fs";
 import { openStore } from "../desktop/store.mjs";
 
 const profile = mkdtempSync(join(tmpdir(), "assistant-smoke-"));
-const server = createServer((req, res) => {
+const requests = [];
+const server = createServer(async (req, res) => {
+  let raw = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) raw += chunk;
+  requests.push(raw);
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(
     JSON.stringify({
@@ -255,12 +260,82 @@ try {
   await page.getByText("存入知识库", { exact: true }).click();
   await page.getByText("已存入知识库", { exact: true }).waitFor();
   await navigate("知识库");
-  await page.getByPlaceholder("查找文档内容").fill("合同");
+  const documentQuery = page.getByPlaceholder("查找文档内容");
+  let documentChat;
+  let turns = 0;
+  async function checkContext(expected) {
+    const requestId = randomUUID();
+    documentChat = await page.evaluate(
+      ([requestId, id]) =>
+        window.assistant.call("send", { text: "合同 " + requestId, id }),
+      [requestId, documentChat],
+    );
+    await page
+      .locator(".message.assistant")
+      .getByText("测试回复成功")
+      .nth(turns++)
+      .waitFor();
+    const related = requests
+      .filter((text) => text.includes(requestId))
+      .map((text) => JSON.parse(text));
+    const request = related.find((r) =>
+      r.messages.some(
+        (m) => m.role === "system" && m.content?.includes("相关资料"),
+      ),
+    );
+    assert.ok(
+      request,
+      JSON.stringify(
+        related.map((r) =>
+          r.messages.map((m) => [m.role, m.content?.length, typeof m.content]),
+        ),
+      ),
+    );
+    assert.equal(
+      request.messages[0].content.includes("周三交付合同"),
+      expected,
+    );
+    if (!expected)
+      assert.ok(
+        related.every((r) => !JSON.stringify(r).includes("周三交付合同")),
+      );
+    await navigate("知识库");
+  }
+  await page.getByText(/会议 · .*字符 · 私密/).waitFor();
+  await page.getByTitle("预览与编辑").click();
+  const preview = page.getByRole("dialog");
+  await preview.getByText(/周三交付合同/).waitFor();
+  await preview.getByLabel("文档名称").fill("交付纪要");
+  await preview.getByLabel("分类").fill("工作");
+  await preview.getByRole("button", { name: "保存" }).click();
+  await page.getByText("交付纪要", { exact: true }).waitFor();
+  await documentQuery.fill("合同");
+  await page.getByText("没有匹配内容").waitFor();
+  await documentQuery.clear();
+  await checkContext(false);
+  page.once("dialog", (d) => d.accept());
+  await page.getByTitle("允许引用").click();
+  await page.getByTitle("撤销引用").waitFor();
+  await documentQuery.fill("合同");
   await page
     .locator("article")
     .filter({ hasText: "周三交付合同" })
     .first()
     .waitFor();
+  await documentQuery.clear();
+  await checkContext(true);
+  page.once("dialog", (d) => d.accept());
+  await page.getByTitle("归档文档").click();
+  await page.getByText("暂无文档", { exact: true }).waitFor();
+  await checkContext(false);
+  await page.getByRole("button", { name: "已归档", exact: true }).click();
+  await page.getByTitle("恢复文档").click();
+  await page.getByText("暂无归档", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "资料", exact: true }).click();
+  await page.getByText(/工作 · .*字符 · 私密/).waitFor();
+  await page.screenshot({ path: join(tmpdir(), "assistant-library.png") });
+  await documentQuery.fill("合同");
+  await page.getByText("没有匹配内容").waitFor();
   await navigate("今日");
   await page.evaluate(async () => {
     await window.assistant.call("follow", {

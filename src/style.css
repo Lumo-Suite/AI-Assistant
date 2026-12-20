@@ -498,6 +498,11 @@ article {
 .modal h2 {
   margin-top: 0;
 }
+.modal.document-preview {
+  width: min(660px, 92vw);
+  max-height: 90vh;
+  overflow: auto;
+}
 .modal label:not(.line),
 .modal input:not([type="checkbox"]) {
   display: block;

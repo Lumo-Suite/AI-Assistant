@@ -105,7 +105,14 @@ export type State = {
   model: Model[];
   active: string;
   memory: Memory[];
-  doc: (RecordItem & { name: string; size: number })[];
+  doc: (RecordItem & {
+    name: string;
+    size: number;
+    revision?: string;
+    category?: string;
+    allowed?: boolean;
+    archived?: boolean;
+  })[];
   server: (RecordItem & { url: string; name: string; enabled: boolean })[];
   prefs: {
     briefTime?: string;
@@ -118,7 +125,7 @@ export type State = {
   tools: Record<string, string>;
   skills: string[];
 };
-export type Hit = { name: string; part: number; body: string };
+export type Hit = { doc: string; name: string; part: number; body: string };
 type Events = { type: string; value: string; id: string };
 declare global {
   interface Window {
