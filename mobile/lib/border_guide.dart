@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 
 const countries = {
@@ -9,6 +10,7 @@ const countries = {
   'SG': '新加坡',
   'GB': '英国',
   'US': '美国',
+  'CA': '加拿大',
   'AU': '澳大利亚',
   'SCHENGEN': '申根区',
 };
@@ -65,8 +67,13 @@ const borderSources = {
   },
   'US': {
     '美国政府 · 旅游签证': 'https://www.usa.gov/tourist-visa',
+    '美国政府 · 免签计划与 ESTA': 'https://www.usa.gov/visa-waiver-esta',
     '美国国务院 · 签证': 'https://travel.state.gov/content/travel/en/us-visas.html',
     '美国国务院 · 过境': 'https://travel.state.gov/content/travel/en/us-visas/other-visa-categories/transit.html',
+  },
+  'CA': {
+    '加拿大移民部 · 访客签证': 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/eligibility.html',
+    '加拿大移民部 · 过境': 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/transit.html',
   },
   'AU': {
     '澳大利亚内政部 · 签证':
@@ -76,6 +83,61 @@ const borderSources = {
     '欧盟委员会 · 签证与机场过境': 'https://home-affairs.ec.europa.eu/policies/schengen/schengen-visas/applying-schengen-visa_en',
   },
 };
+
+String _clean(String value) =>
+    value.replaceAll('\u200b', '').trim().replaceAll(RegExp(r'\s+'), ' ');
+
+String _listText(dom.Element list) {
+  final items = <String>[];
+  final line = StringBuffer();
+  void flush() {
+    final text = _clean(line.toString());
+    if (text.isNotEmpty) items.add(text);
+    line.clear();
+  }
+
+  void visit(dom.Node node, int depth) {
+    if (node is dom.Text) {
+      line.write(node.data);
+      return;
+    }
+    if (node is! dom.Element) return;
+    if (node.localName == 'li') {
+      flush();
+      line.write(depth == 0 ? '• ' : '◦ ');
+      depth++;
+    }
+    if (node.localName == 'p' || node.localName == 'br') line.write(' ');
+    for (final child in node.nodes) {
+      visit(child, depth);
+    }
+  }
+
+  visit(list, 0);
+  flush();
+  return items.join('\n');
+}
+
+Iterable<String> _passages(dom.Element body) sync* {
+  // A condition can be meaningless without all its exceptions and qualifiers.
+  final grouped = <dom.Element>{};
+  for (final el in body.querySelectorAll('p,li,td')) {
+    if (grouped.contains(el) || el.querySelector('li,p,td') != null) continue;
+    final lead = _clean(el.text);
+    if (lead.isEmpty) continue;
+    final list = el.nextElementSibling;
+    if (el.localName == 'p' &&
+        list != null &&
+        (list.localName == 'ul' || list.localName == 'ol') &&
+        !RegExp(r'[.!?]$').hasMatch(lead)) {
+      grouped.addAll(list.querySelectorAll('p,li,td'));
+      final items = _listText(list);
+      if (items.isNotEmpty) yield '$lead\n$items';
+    } else if (!lead.endsWith(':')) {
+      yield lead;
+    }
+  }
+}
 
 String? _date(int year, int month, int day) {
   final date = DateTime.utc(year, month, day);
@@ -268,17 +330,12 @@ Future<BorderGuide> fetchBorder(http.Client client, String link) async {
   final body =
       doc.querySelector('main,article,#main-content,.main-content') ?? doc.body;
   final lines = <String>{};
-  for (final el in body?.querySelectorAll('p,li,td') ?? []) {
-    if (el.querySelector('li,p,td') != null) continue;
-    final text = el.text
-        .toString()
-        .replaceAll('\u200b', '')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), ' ');
+  if (body == null) throw const FormatException('没有可核对的正文，请查看官方原文');
+  for (final text in _passages(body)) {
     if (text.length < 28 ||
         text.length > 1500 ||
         !RegExp(
-          r'passport|travel document|visa|transit|immigration|entry|arriv|border|validity|electronic travel',
+          r'passport|travel document|visa|transit|immigration|entry|arriv|border|validity|electronic travel|\b(?:esta|eta)\b',
           caseSensitive: false,
         ).hasMatch(text)) {
       continue;

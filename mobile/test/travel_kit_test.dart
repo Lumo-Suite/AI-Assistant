@@ -122,6 +122,72 @@ void main() {
     ),
     borderSources[code]!.values.first,
   );
+  test('Canada keeps transit conditions together, including short items and exceptions', () async {
+    expect(borderRegion('CA'), 'CA');
+    final link = borderSources['CA']!.values.last;
+    final guide = await fetchBorder(
+      MockClient((request) async {
+        expect(request.url.toString(), link);
+        return http.Response(
+          '''
+          <meta name="dcterms.modified" content="2025-06-02">
+          <main>
+          <p>You need a transit visa if all conditions apply:</p>
+          <ul>
+            <li>two international flights</li>
+            <li>48 hours or less</li>
+            <li>no valid visitor visa</li>
+            <li><p>not eligible for an <strong>eTA</strong></p></li>
+            <li hidden>hidden passport questionnaire</li>
+          </ul>
+          <p>Separate rules apply for an eTA.</p>
+          </main>
+        ''',
+          200,
+          headers: {'content-type': 'text/html'},
+        );
+      }),
+      link,
+    );
+    expect(guide.updated, '2025-06-02');
+    expect(guide.paragraphs, [
+      'You need a transit visa if all conditions apply:\n'
+          '• two international flights\n• 48 hours or less\n• no valid visitor visa\n• not eligible for an eTA',
+      'Separate rules apply for an eTA.',
+    ]);
+    final kit = TravelKit.decode(order);
+    kit.guides[link] = guide.translated(['条件清单', '其他要求']);
+    final saved = TravelKit.decode(Reservation.decode(kit.save(order)))
+        .guides[link]!;
+    expect(saved.paragraphs, guide.paragraphs);
+    expect(saved.chinese, ['条件清单', '其他要求']);
+    expect(
+      saved
+          .refreshed(
+            BorderGuide(link, guide.updated, guide.checked, [
+              guide.paragraphs.first.replaceFirst('48', '24'),
+              guide.paragraphs.last,
+            ]),
+          )
+          .chinese,
+      isNull,
+    );
+  });
+  test('nested requirements retain their parent and oversized lists cannot leak a partial rule', () async {
+    final guide = await parse('CA', '''
+      <main>
+      <p>You must:</p>
+      <ol><li>hold a valid passport</li><li>have enough money
+          <ul><li>depending on the length of stay</li></ul></li></ol>
+      <p>A visa exemption only applies if:</p>
+      <ul><li>You hold a passport from this country.</li><li>${'x' * 1500}</li></ul>
+      <p>Check ESTA before you leave home.</p>
+      </main>''');
+    expect(guide.paragraphs, [
+      'You must:\n• hold a valid passport\n• have enough money\n◦ depending on the length of stay',
+      'Check ESTA before you leave home.',
+    ]);
+  });
   test('official accordion and wrapper forms preserve public guidance and exclude unrelated content', () async {
     final sg = await parse(
       'SG',
