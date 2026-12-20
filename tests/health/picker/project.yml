@@ -1,0 +1,37 @@
+name: ReportQA
+targets:
+  LabSamples:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Host.swift
+      - path: ../report-qa.txt
+        buildPhase: resources
+    info:
+      path: Info.plist
+      properties:
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: {}
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.lumosuite.qa.labsamples
+  PickerTests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [PickerTests.swift]
+    dependencies:
+      - target: LabSamples
+    settings:
+      TEST_TARGET_NAME: LabSamples
+      PRODUCT_BUNDLE_IDENTIFIER: com.lumosuite.qa.picker
+      GENERATE_INFOPLIST_FILE: YES
+schemes:
+  ReportQA:
+    build:
+      targets:
+        LabSamples: all
+    test:
+      targets:
+        - PickerTests

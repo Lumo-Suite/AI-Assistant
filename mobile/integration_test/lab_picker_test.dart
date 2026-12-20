@@ -12,7 +12,7 @@ import 'package:integration_test/integration_test.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'Android document picker resumes only after member verification',
+    'system document picker respects the active member and relocks on hide',
     (t) async {
       const member = '甲', pass = 'qa-members-2026';
       final labs = DeviceMemoryStore(name: 'qa.picker.labs');
@@ -46,14 +46,17 @@ void main() {
         await unlock(pass);
         await waitFor(find.text('暂无报告'));
         await t.tap(find.byTooltip('导入报告'));
-        await waitFor(find.text('解锁后继续导入'));
-        expect(find.text('核对体检报告'), findsNothing);
-        expect(find.text('report-qa.txt'), findsNothing);
-        await unlock('incorrect-pass');
-        await waitFor(find.text('成员密码不正确'));
-        expect(await labs.read(), isEmpty);
-        expect(find.text('核对体检报告'), findsNothing);
-        await unlock(pass);
+        if (Platform.isAndroid ||
+            const bool.fromEnvironment('IOS_PICKER_BACKGROUND')) {
+          await waitFor(find.text('解锁后继续导入'));
+          expect(find.text('核对体检报告'), findsNothing);
+          expect(find.text('report-qa.txt'), findsNothing);
+          await unlock('incorrect-pass');
+          await waitFor(find.text('成员密码不正确'));
+          expect(await labs.read(), isEmpty);
+          expect(find.text('核对体检报告'), findsNothing);
+          await unlock(pass);
+        }
         await waitFor(find.text('核对体检报告'));
         await t.pump(const Duration(milliseconds: 500));
         expect(find.text('成员 · 甲'), findsOneWidget);
@@ -88,7 +91,7 @@ void main() {
       }
     },
     skip:
-        !Platform.isAndroid ||
+        !(Platform.isAndroid || Platform.isIOS) ||
         !const bool.fromEnvironment('ISOLATED_LAB_PICKER_TEST'),
     timeout: const Timeout(Duration(minutes: 5)),
   );

@@ -31,6 +31,14 @@ zip -qj "$out/test.apk" "$out/classes.dex"
 
 ## 体检报告导入
 
+### iOS
+
+在 macOS 安装 Xcode、iPhone 17 Pro 模拟器运行时、XcodeGen、Flutter 和 Node.js，先在 `mobile` 运行 `flutter pub get`。在仓库根目录执行 `node tests/check-lab-picker.mjs`。脚本新建独立模拟器，用测试应用 LabSamples 将合成报告放进系统文件选择器，结束后删除模拟器和临时工程。
+
+测试覆盖前台直接返回、选择期间切到主屏幕后重新验证成员、错误密码、原件校验及未解锁视图隔离。系统选择器的自动操作支持简体中文和英文界面。正式应用无需启用文件共享。
+
+### Android
+
 使用全新的 Android 15 模拟器，在仓库根目录执行以下命令。将设备编号替换为专用模拟器的实际编号。测试使用独立数据库，无需安装 Health QA 或申请系统健康权限。
 
 ```sh

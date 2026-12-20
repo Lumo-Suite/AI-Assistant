@@ -4,10 +4,10 @@ Future<String?> passwordDialog(
   BuildContext context,
   String title, {
   bool create = false,
-}) async {
-  final first = TextEditingController(), second = TextEditingController();
+}) {
+  String first = '', second = '';
   String? error;
-  final answer = await showDialog<String>(
+  return showDialog<String>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (_, refresh) => AlertDialog(
@@ -16,16 +16,22 @@ Future<String?> passwordDialog(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final field in [first, if (create) second])
+              for (final confirm in [false, if (create) true])
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: TextField(
-                    controller: field,
+                    onChanged: (value) {
+                      if (confirm) {
+                        second = value;
+                      } else {
+                        first = value;
+                      }
+                    },
                     obscureText: true,
                     enableSuggestions: false,
                     autocorrect: false,
                     decoration: InputDecoration(
-                      labelText: field == first ? '密码' : '确认密码',
+                      labelText: confirm ? '确认密码' : '密码',
                     ),
                   ),
                 ),
@@ -45,12 +51,11 @@ Future<String?> passwordDialog(
           ),
           FilledButton(
             onPressed: () {
-              if (first.text.trim().length < 10 ||
-                  create && first.text != second.text) {
+              if (first.trim().length < 10 || create && first != second) {
                 refresh(() => error = '请检查密码长度和输入');
                 return;
               }
-              Navigator.pop(ctx, first.text);
+              Navigator.pop(ctx, first);
             },
             child: const Text('确定'),
           ),
@@ -58,11 +63,6 @@ Future<String?> passwordDialog(
       ),
     ),
   );
-  // Dialog controllers are owned by this invocation, not the ledger.
-  await Future<void>.delayed(const Duration(milliseconds: 350));
-  first.dispose();
-  second.dispose();
-  return answer;
 }
 
 Future<MailLogin?> mailboxDialog(
