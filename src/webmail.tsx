@@ -20,11 +20,13 @@ import {
   Laptop,
   CircleStop,
   Unplug,
+  ExternalLink,
 } from "lucide-react";
 import "./webmail.css";
 import { ImapFields } from "./ImapFields";
 
 type Account = {
+  clientId?: string;
   id: string;
   address: string;
   host: string;
@@ -40,6 +42,7 @@ type Model = {
   hasKey: boolean;
 };
 type State = {
+  microsoftClientId: string;
   accounts: Account[];
   providers: string[];
   expires: number;
@@ -77,6 +80,8 @@ function Page() {
   const [editing, edit] = useState<Account>();
   const [newProvider, chooseProvider] = useState("Gmail");
   const provider = editing?.provider ?? newProvider;
+  const outlook = provider === "Outlook / Microsoft 365";
+  const [login, setLogin] = useState("");
   const [view, switchView] = useState("邮箱管理");
   const [remote, updateRemote] = useState<Remote | null>();
   const [profile, select] = useState<Model>();
@@ -85,6 +90,7 @@ function Page() {
   function finish() {
     ended = true;
     ticket = session = "";
+    setLogin("");
     set(undefined);
     updateRemote(undefined);
     edit(undefined);
@@ -114,6 +120,8 @@ function Page() {
       if (response.status === 403) return finish();
       const result = await response.json();
       if (ended) return;
+      if (result.pending) return;
+      if (op === "microsoftStatus" || op === "microsoftCancel") setLogin("");
       if ("remote" in result) {
         updateRemote(result.remote);
         if (!response.ok) warn(result.error);
@@ -122,15 +130,23 @@ function Page() {
         return;
       }
       if (!response.ok) return warn(result.error);
+      if (op === "microsoftStart") return setLogin(result.url);
       if (op === "open") session = result.session;
       if (op === "modelTest") return show("连接成功");
       const { accounts, providers, expires, models, activeModel } = result;
-      set({ accounts, providers, expires, models, activeModel });
+      set({
+        accounts,
+        providers,
+        expires,
+        models,
+        activeModel,
+        microsoftClientId: result.microsoftClientId,
+      });
       chooseProvider(providers[0]);
       edit(undefined);
       select(undefined);
       show(
-        op === "add"
+        op === "add" || result.connected
           ? "邮箱已连接"
           : op === "update"
             ? "授权已更新"
@@ -186,10 +202,28 @@ function Page() {
     const timer = setTimeout(() => void send("remoteStatus"), 5000);
     return () => clearTimeout(timer);
   }, [view, state, busy]);
+  useEffect(() => {
+    if (!login || busy) return;
+    const timer = setTimeout(() => void send("microsoftStatus"), 1500);
+    return () => clearTimeout(timer);
+  }, [login, busy]);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const values = Object.fromEntries(new FormData(form));
+    if (outlook) {
+      if (
+        editing &&
+        !confirm("重新登录成功后会关闭旧连接并清空尚未保存的回复，确认继续？")
+      )
+        return;
+      void send("microsoftStart", {
+        ...values,
+        id: editing?.id,
+        revision: editing?.revision,
+      });
+      return;
+    }
     if (
       (editing || provider === "自定义 IMAP") &&
       !confirm(
@@ -247,7 +281,7 @@ function Page() {
                 <button
                   key={String(value)}
                   aria-pressed={view === value}
-                  disabled={busy}
+                  disabled={busy || !!login}
                   onClick={() => {
                     if (value === view) return;
                     switchView(value);
@@ -393,7 +427,7 @@ function Page() {
                     <h2>已连接邮箱 · {state.accounts.length}</h2>
                     <button
                       title="刷新列表"
-                      disabled={busy}
+                      disabled={busy || !!login}
                       onClick={() => send("list")}
                     >
                       <RefreshCw />
@@ -417,7 +451,7 @@ function Page() {
                       {state.providers.includes(a.provider) && (
                         <button
                           title="更新授权"
-                          disabled={busy}
+                          disabled={busy || !!login}
                           onClick={() => {
                             edit(a);
                             warn("");
@@ -430,7 +464,7 @@ function Page() {
                       )}
                       <button
                         title="移除连接"
-                        disabled={busy}
+                        disabled={busy || !!login}
                         onClick={() => {
                           if (
                             confirm(
@@ -460,7 +494,7 @@ function Page() {
                   autoComplete="off"
                 >
                   <h2>{editing ? "更新授权" : "添加邮箱"}</h2>
-                  <fieldset disabled={busy}>
+                  <fieldset disabled={busy || !!login}>
                     <label>
                       邮件服务
                       <select
@@ -490,38 +524,82 @@ function Page() {
                         required
                       />
                     </label>
-                    <ImapFields
-                      key={provider}
-                      provider={provider}
-                      savedHost={editing?.host}
-                    />
+                    {outlook ? (
+                      <label>
+                        Microsoft 应用 ID
+                        <input
+                          name="clientId"
+                          required
+                          maxLength={36}
+                          defaultValue={
+                            editing?.clientId || state.microsoftClientId
+                          }
+                          placeholder="Entra 公共客户端 ID"
+                        />
+                      </label>
+                    ) : (
+                      <ImapFields
+                        key={provider}
+                        provider={provider}
+                        savedHost={editing?.host}
+                      />
+                    )}
                     <small>
                       <LockKeyhole />
                       IMAP · TLS 993 · 系统钥匙串加密
                     </small>
                     {error && <p role="alert">{error}</p>}
-                    <div className="buttons">
-                      {editing && (
+                    {!login && (
+                      <div className="buttons">
+                        {editing && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              edit(undefined);
+                              warn("");
+                            }}
+                          >
+                            取消
+                          </button>
+                        )}
+                        <button className="primary">
+                          {editing ? <Check /> : <Plus />}
+                          {busy
+                            ? "处理中"
+                            : outlook
+                              ? "准备 Microsoft 登录"
+                              : editing
+                                ? "验证并更新"
+                                : "验证并添加"}
+                        </button>
+                      </div>
+                    )}
+                  </fieldset>
+                  {login && (
+                    <>
+                      <p role="status">等待 Microsoft 授权</p>
+                      <div className="buttons">
                         <button
                           type="button"
-                          onClick={() => {
-                            edit(undefined);
-                            warn("");
-                          }}
+                          disabled={busy}
+                          onClick={() => send("microsoftCancel")}
                         >
-                          取消
+                          <X />
+                          取消登录
                         </button>
-                      )}
-                      <button className="primary">
-                        {editing ? <Check /> : <Plus />}
-                        {busy
-                          ? "处理中"
-                          : editing
-                            ? "验证并更新"
-                            : "验证并添加"}
-                      </button>
-                    </div>
-                  </fieldset>
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={() =>
+                            window.open(login, "_blank", "noopener,noreferrer")
+                          }
+                        >
+                          <ExternalLink />
+                          登录 Microsoft
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </form>
               </div>
             )}

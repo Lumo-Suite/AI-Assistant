@@ -9,6 +9,8 @@ import selfsigned from "selfsigned";
 import { openStore } from "../desktop/store.mjs";
 import { openMailAdmin } from "../desktop/mail-admin.mjs";
 import { inboxAction } from "../desktop/inbox.mjs";
+import { outlookHost } from "../desktop/microsoft-mail.mjs";
+import { randomUUID } from "node:crypto";
 
 test(
   "web IMAP account connects over TLS and opens in desktop inbox",
@@ -33,7 +35,13 @@ test(
         keySize: 2048,
         algorithm: "sha256",
         extensions: [
-          { name: "subjectAltName", altNames: [{ type: 2, value: host }] },
+          {
+            name: "subjectAltName",
+            altNames: [
+              { type: 2, value: host },
+              { type: 2, value: outlookHost },
+            ],
+          },
         ],
       },
     );
@@ -43,7 +51,11 @@ test(
       { key: certificate.private, cert: certificate.cert },
       (socket) => {
         socket.on("error", () => socket.destroy());
-        socket.write("* OK [CAPABILITY IMAP4rev1] Local mailbox\r\n");
+        const caps =
+          socket.servername === outlookHost
+            ? "IMAP4rev1 AUTH=XOAUTH2 SASL-IR"
+            : "IMAP4rev1";
+        socket.write("* OK [CAPABILITY " + caps + "] Local mailbox\r\n");
         let loggedIn = false;
         createInterface({ input: socket }).on("line", (line) => {
           const [tag, op] = line.split(" ");
@@ -55,8 +67,24 @@ test(
               return socket.write(
                 tag + " NO [AUTHENTICATIONFAILED] Rejected\r\n",
               );
+          } else if (op === "AUTHENTICATE") {
+            const [, , scheme, encoded] = line.split(" ");
+            loggedIn =
+              scheme === "XOAUTH2" &&
+              Buffer.from(encoded, "base64").toString() ===
+                "user=" +
+                  address +
+                  "\x01auth=Bearer " +
+                  (commands.filter((c) => c === "AUTHENTICATE").length === 1
+                    ? "initial"
+                    : "renewed") +
+                  "\x01\x01";
+            if (!loggedIn)
+              return socket.write(
+                tag + " NO [AUTHENTICATIONFAILED] Rejected\r\n",
+              );
           } else if (op === "CAPABILITY")
-            payload = "* CAPABILITY IMAP4rev1\r\n";
+            payload = "* CAPABILITY " + caps + "\r\n";
           else if (!loggedIn)
             return socket.write(tag + " NO Login required\r\n");
           else if (op === "LIST") payload = '* LIST () "/" "INBOX"\r\n';
@@ -173,5 +201,112 @@ test(
       inboxAction(db, storage, { account: account.id, op: "list" }),
       /请选择/,
     );
+    const clientId = randomUUID();
+    const localFetch = globalThis.fetch;
+    const exchanges = [];
+    let holdRenewal;
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+      if (String(url).startsWith("http://")) return localFetch(url, options);
+      assert.equal(
+        String(url),
+        "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      );
+      const request = new URLSearchParams(options.body);
+      exchanges.push(request);
+      const renewing = request.get("grant_type") === "refresh_token";
+      if (renewing && holdRenewal) await holdRenewal();
+      return Response.json({
+        access_token: renewing ? "renewed" : "initial",
+        expires_in: renewing ? 3600 : 60,
+        refresh_token: renewing ? "rotated" : "offline",
+        token_type: "Bearer",
+      });
+    });
+    const start = async (data = {}) => {
+      const result = await send("microsoftStart", {
+        address,
+        clientId,
+        ...data,
+      });
+      assert.equal(result.status, 200);
+      const params = new URL(result.body.url).searchParams;
+      assert.equal(params.get("code_challenge_method"), "S256");
+      assert.equal(
+        params.get("scope"),
+        "offline_access https://outlook.office.com/IMAP.AccessAsUser.All",
+      );
+      return (
+        params.get("redirect_uri") +
+        "?code=example&state=" +
+        params.get("state")
+      );
+    };
+    const cancelled = await start();
+    await send("microsoftCancel");
+    assert.equal((await fetch(cancelled)).status, 400);
+    const callback = await start();
+    assert.equal((await fetch(callback + "wrong")).status, 400);
+    assert.equal(exchanges.length, 0);
+    assert.equal((await fetch(callback)).status, 200);
+    assert.equal((await fetch(callback)).status, 400);
+    const status = (await send("microsoftStatus")).body;
+    assert.equal(status.connected, true);
+    assert.doesNotMatch(JSON.stringify(status), /secret|initial|offline/);
+    const [ms] = status.accounts;
+    assert.equal(ms.host, outlookHost);
+    const read = () =>
+      inboxAction(db, storage, {
+        account: ms.id,
+        revision: ms.revision,
+        op: "list",
+      });
+    for (const result of await Promise.all([read(), read()]))
+      assert.equal(result[0].subject, "Local test");
+    assert.equal(exchanges.length, 2);
+    assert.equal(exchanges[0].get("client_id"), clientId);
+    assert.ok(exchanges[0].get("code_verifier"));
+    assert.equal(exchanges[1].get("refresh_token"), "offline");
+    const stored = db.get(ms.id);
+    assert.equal(
+      JSON.parse(storage.decryptString(Buffer.from(stored.secret, "base64")))
+        .refresh,
+      "rotated",
+    );
+    const denied = (await start(ms)).replace(
+      "code=example",
+      "error=access_denied",
+    );
+    assert.equal((await fetch(denied)).status, 400);
+    assert.equal((await send("microsoftStatus")).status, 400);
+    assert.deepEqual(db.get(ms.id), stored);
+    assert.equal((await read())[0].id, 8);
+    assert.equal(exchanges.length, 2);
+    const snapshot = JSON.parse(
+      storage.decryptString(Buffer.from(stored.secret, "base64")),
+    );
+    const expired = db.put("account", {
+      ...stored,
+      secret: storage
+        .encryptString(JSON.stringify({ ...snapshot, expires: 0 }))
+        .toString("base64"),
+    });
+    holdRenewal = async () => {
+      throw Error("offline");
+    };
+    await assert.rejects(read(), /续期失败/);
+    assert.deepEqual(db.get(ms.id), expired);
+    const started = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    holdRenewal = () => {
+      started.resolve();
+      return finish.promise;
+    };
+    const cancelledRead = assert.rejects(read(), /续期失败|断开/);
+    await started.promise;
+    assert.equal((await send("remove", ms)).status, 200);
+    finish.resolve();
+    await cancelledRead;
+    assert.equal(db.get(ms.id), null);
+    await assert.rejects(read(), /请选择/);
   },
 );

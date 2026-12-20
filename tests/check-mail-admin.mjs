@@ -53,6 +53,11 @@ const admin = await openMailAdmin({
   },
   verify: async (account, password) => {
     verified.push(account.host);
+    if (account.provider === "Outlook / Microsoft 365") {
+      assert.equal(account.host, "outlook.office365.com");
+      assert.equal(password, "test-access");
+      return;
+    }
     assert.equal(
       account.host,
       account.provider === "Gmail" ? "imap.gmail.com" : customHost,
@@ -179,6 +184,77 @@ try {
   await page.getByText("本机连接已移除").waitFor();
   assert.equal(db.list("account").length, 0);
   assert.equal(changes, 6);
+  const outlook = "Outlook / Microsoft 365";
+  const clientId = randomUUID();
+  const begin = async () => {
+    await provider.selectOption(outlook);
+    await address.fill("test@example.invalid");
+    await page.getByLabel("Microsoft 应用 ID").fill(clientId);
+    await button("准备 Microsoft 登录").click();
+    await page.getByText("等待 Microsoft 授权").waitFor();
+    assert.equal(await secret.count(), 0);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      320,
+    );
+  };
+  await begin();
+  await button("取消登录").click();
+  await page.getByText("等待 Microsoft 授权").waitFor({ state: "detached" });
+  assert.equal(db.list("account").length, 0);
+  await begin();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (target, options) => {
+    assert.equal(
+      String(target),
+      "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    );
+    assert.equal(new URLSearchParams(options.body).get("code"), "test-code");
+    return Response.json({
+      token_type: "Bearer",
+      access_token: "test-access",
+      refresh_token: "test-refresh",
+      expires_in: 3600,
+    });
+  };
+  try {
+    await page
+      .context()
+      .route("https://login.microsoftonline.com/**", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        assert.equal(params.get("client_id"), clientId);
+        assert.equal(params.get("login_hint"), "test@example.invalid");
+        await route.fulfill({
+          status: 302,
+          headers: {
+            location:
+              params.get("redirect_uri") +
+              "?code=test-code&state=" +
+              params.get("state"),
+          },
+        });
+      });
+    const opening = page.context().waitForEvent("page", { timeout: 5000 });
+    await button("登录 Microsoft").click();
+    const callback = await opening;
+    await callback.getByText(/可关闭此标签页/).waitFor({ timeout: 5000 });
+    await callback.close();
+    await page.getByText("邮箱已连接").waitFor();
+    assert.equal(db.list("account")[0].provider, outlook);
+    await button("更新授权").click();
+    assert.equal(
+      await page.getByLabel("Microsoft 应用 ID").inputValue(),
+      clientId,
+    );
+    assert.equal(await address.isEditable(), false);
+    await button("取消").click();
+    approve();
+    await page.getByTitle("移除连接").click();
+    await page.getByText("本机连接已移除").waitFor();
+    assert.equal(db.list("account").length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
   await button("模型服务").click();
   const name = page.getByLabel("模型名称");
   const endpoint = page.getByLabel("服务地址");

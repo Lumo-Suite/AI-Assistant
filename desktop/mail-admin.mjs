@@ -5,8 +5,10 @@ import {
   providers,
   normalizeAccount,
   saveAccount,
+  saveOutlook,
   disconnectAccount,
 } from "./inbox.mjs";
+import { outlook, outlookHost, beginMicrosoft } from "./microsoft-mail.mjs";
 import { saveModel, testModel } from "./model-settings.mjs";
 
 const lifetime = 15 * 60 * 1000;
@@ -78,6 +80,13 @@ export async function openMailAdmin({
     origin,
     closed = false;
   const active = () => !closed && Date.now() < expires;
+  const redirect = () =>
+    "http://localhost:" + server.address().port + "/microsoft";
+  let login;
+  function cancelLogin() {
+    login?.controller.abort();
+    login = undefined;
+  }
   const state = () => ({
     expires,
     activeModel: current(),
@@ -91,11 +100,13 @@ export async function openMailAdmin({
         vision: !!vision,
         hasKey: !!secret,
       })),
-    providers: supported,
+    providers: [supported[0], outlook, ...supported.slice(1)],
+    microsoftClientId: process.env.MICROSOFT_CLIENT_ID || "",
     accounts: db
       .list("account")
-      .map(({ id, provider, address, host, revision }) => ({
+      .map(({ id, provider, address, host, revision, clientId }) => ({
         id,
+        clientId,
         provider,
         address,
         host,
@@ -116,7 +127,45 @@ export async function openMailAdmin({
     };
     const deny = () => reply(403, { error: "管理已结束，请从桌面端重新打开" });
     try {
-      if (!active() || "http://" + req.headers.host !== origin) return deny();
+      if (!active()) return deny();
+      if (
+        req.method === "GET" &&
+        req.url.startsWith("/microsoft?") &&
+        "http://" + req.headers.host + "/microsoft" === redirect()
+      ) {
+        const query = new URL(req.url, redirect()).searchParams;
+        const job = login;
+        if (
+          !job?.flow ||
+          job.status !== "waiting" ||
+          query.get("state") !== job.flow.state
+        )
+          return reply(400, "登录已失效，请返回管理页。", "text/plain");
+        job.status = "checking";
+        const signal = AbortSignal.any([
+          job.controller.signal,
+          AbortSignal.timeout(Math.max(1, expires - Date.now())),
+        ]);
+        try {
+          const grant = await job.flow.exchange(query, signal);
+          await saveOutlook(
+            db,
+            storage,
+            job.account,
+            job.previous,
+            grant,
+            signal,
+            verify,
+          );
+          job.status = "success";
+          emit();
+          return reply(200, "邮箱已连接，可关闭此标签页。", "text/plain");
+        } catch {
+          job.status = "failed";
+          return reply(400, "登录取消或验证失败，请返回管理页。", "text/plain");
+        }
+      }
+      if ("http://" + req.headers.host !== origin) return deny();
       if (req.method === "GET" && files.has(req.url)) {
         const [type, body] = files.get(req.url);
         return reply(200, body, type);
@@ -233,6 +282,61 @@ export async function openMailAdmin({
       }
       const stale = () =>
         reply(409, { error: "邮箱状态已变化，请刷新列表后重试" });
+      if (data.op === "microsoftStart") {
+        if (login) return reply(409, { error: "已有登录正在进行" });
+        const address =
+          typeof data.address === "string"
+            ? data.address.trim().toLowerCase()
+            : "";
+        const clientId =
+          typeof data.clientId === "string" ? data.clientId.trim() : "";
+        if (
+          address.length > 254 ||
+          !/^[^<>\s@]+@[^<>\s@]+$/.test(address) ||
+          !storage.isEncryptionAvailable()
+        )
+          return reply(400, { error: "请检查邮箱地址和系统钥匙串" });
+        const previous = db
+          .list("account")
+          .find((x) => x.host === outlookHost && x.address === address);
+        if (
+          previous
+            ? previous.provider !== outlook ||
+              previous.id !== data.id ||
+              previous.revision !== data.revision
+            : data.id !== undefined
+        )
+          return stale();
+        const job = (login = {
+          controller: new AbortController(),
+          previous,
+          account: { provider: outlook, host: outlookHost, address, clientId },
+        });
+        try {
+          job.flow = await beginMicrosoft(clientId, address, redirect());
+          if (login !== job || !active()) return deny();
+          job.status = "waiting";
+          return reply(200, { url: job.flow.url });
+        } catch {
+          if (login === job) cancelLogin();
+          return reply(400, { error: "请核对 Microsoft 应用 ID" });
+        }
+      }
+      if (data.op === "microsoftStatus" || data.op === "microsoftCancel") {
+        const status = login?.status;
+        if (
+          data.op === "microsoftStatus" &&
+          (status === "waiting" || status === "checking")
+        )
+          return reply(200, { pending: true });
+        cancelLogin();
+        if (status === "failed")
+          return reply(400, {
+            error:
+              "Microsoft 登录取消或验证失败，请核对邮箱、应用 ID 和 IMAP 权限",
+          });
+        return reply(200, { ...state(), connected: status === "success" });
+      }
       if (data.op === "update" || data.op === "remove") {
         const row = db.list("account").find((a) => a.id === data.id);
         if (!row || (row.revision ?? row.id) !== data.revision) return stale();
@@ -286,6 +390,7 @@ export async function openMailAdmin({
   function close() {
     if (closed) return;
     closed = true;
+    cancelLogin();
     stop.abort();
     clearTimeout(timer);
     server.close();
