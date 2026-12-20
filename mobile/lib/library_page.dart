@@ -174,10 +174,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         final seed = await Navigator.push<Memory>(
           context,
           MaterialPageRoute(
-            builder: (_) => WebImport(notion: kind == 'notion'),
+            builder: (_) => WebImport(notion: kind == 'notion', store: store),
           ),
         );
         if (seed != null && mounted) await review(seed: seed);
+        if (kind == 'notion' && mounted) await reload();
         return;
       }
       final result = await FilePicker.pickFiles(type: FileType.any);

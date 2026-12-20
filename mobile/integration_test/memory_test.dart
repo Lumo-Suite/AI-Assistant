@@ -37,6 +37,51 @@ import 'package:sqflite/sqflite.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('Notion import rechecks page identity and revision at commit', (
+    t,
+  ) async {
+    final name = 'test.notion.${DateTime.now().microsecondsSinceEpoch}';
+    final path = '${await getDatabasesPath()}/$name.db';
+    final store = DeviceMemoryStore(name: name);
+    final other = DeviceMemoryStore(name: name);
+    const id = '0123456789abcdef0123456789abcdef';
+    Memory page(String source) => Memory(
+      subject: Subject.web,
+      title: '评审',
+      body: '本机版本',
+      date: DateTime.now(),
+      source: source,
+      allowed: false,
+    );
+    final first = page('https://www.notion.so/$id');
+    final duplicate = page(
+      'https://team.notion.site/Notes-${id.toUpperCase()}?pvs=1',
+    );
+    try {
+      await store.importNotion(null, first);
+      await expectLater(
+        other.importNotion(null, duplicate),
+        throwsFormatException,
+      );
+      final local = first.change(title: '新标题', allowed: true);
+      await other.write(first, local);
+      await expectLater(
+        store.importNotion(first, first.change(body: '过期正文')),
+        throwsFormatException,
+      );
+      expect((await store.read()).single.title, '新标题');
+      final updated = local.change(body: '已核对正文', allowed: false);
+      await store.importNotion(local, updated);
+      final saved = (await other.read()).single;
+      expect(saved.id, first.id);
+      expect(saved.body, '已核对正文');
+      expect(saved.searchable, isFalse);
+      expect(library(memories: [saved], entries: []), isEmpty);
+    } finally {
+      await deleteDatabase(path);
+      await const FlutterSecureStorage().delete(key: name);
+    }
+  });
   testWidgets(
     'bilingual entry guidance reopens encrypted and is removed with its trip',
     (t) async {

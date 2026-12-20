@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'knowledge.dart';
+import 'notion_source.dart';
 
 abstract interface class MemoryStore {
   Future<List<Memory>> read();
@@ -67,32 +68,37 @@ class DeviceMemoryStore implements FileMemoryStore {
   @override
   Future<List<Memory>> read() async {
     final db = await _open();
-    return db.transaction((tx) async {
-      final rows = await tx.query('records');
-      if (rows.isEmpty) return <Memory>[];
-      final key = await _key(tx);
-      final result = <Memory>[];
-      for (final row in rows) {
-        final box = SecretBox.fromConcatenation(
-          row['payload'] as Uint8List,
-          nonceLength: 12,
-          macLength: 16,
-        );
-        final clear = await _cipher.decrypt(
-          box,
-          secretKey: key,
-          aad: utf8.encode('${row["id"]}:${row["rev"]}'),
-        );
-        final record = Memory.decode(jsonDecode(utf8.decode(clear)));
-        if (record.id != row['id'] || record.revision != row['rev']) {
-          throw const FormatException('资料校验失败');
-        }
-        result.add(record);
-      }
-      result.sort((a, b) => b.updated.compareTo(a.updated));
-      return result;
-    });
+    return db.transaction(_records);
   }
+
+  Future<List<Memory>> _records(Transaction tx) async {
+    final rows = await tx.query('records');
+    if (rows.isEmpty) return <Memory>[];
+    final key = await _key(tx);
+    final result = <Memory>[];
+    for (final row in rows) {
+      final box = SecretBox.fromConcatenation(
+        row['payload'] as Uint8List,
+        nonceLength: 12,
+        macLength: 16,
+      );
+      final clear = await _cipher.decrypt(
+        box,
+        secretKey: key,
+        aad: utf8.encode('${row["id"]}:${row["rev"]}'),
+      );
+      final record = Memory.decode(jsonDecode(utf8.decode(clear)));
+      if (record.id != row['id'] || record.revision != row['rev']) {
+        throw const FormatException('资料校验失败');
+      }
+      result.add(record);
+    }
+    result.sort((a, b) => b.updated.compareTo(a.updated));
+    return result;
+  }
+
+  Future<void> importNotion(Memory? before, Memory after) =>
+      _write(before, after, null, notion: true);
 
   @override
   Future<void> write(Memory? before, Memory? after) =>
@@ -127,7 +133,12 @@ class DeviceMemoryStore implements FileMemoryStore {
     });
   }
 
-  Future<void> _write(Memory? before, Memory? after, Uint8List? bytes) async {
+  Future<void> _write(
+    Memory? before,
+    Memory? after,
+    Uint8List? bytes, {
+    bool notion = false,
+  }) async {
     if (after != null &&
         (bytes == null
             ? before?.digest != after.digest ||
@@ -154,6 +165,16 @@ class DeviceMemoryStore implements FileMemoryStore {
         }
         await tx.delete('originals', where: 'id = ?', whereArgs: [before!.id]);
         return;
+      }
+      if (notion) {
+        final page = notionPageId(after.source);
+        if (page == null ||
+            before != null && notionPageId(before.source) != page ||
+            (await _records(tx)).any(
+              (m) => m.id != before?.id && notionPageId(m.source) == page,
+            )) {
+          throw const FormatException('页面已存在或来源已变更，请重新核对');
+        }
       }
       final key = await _key(tx);
       if (bytes != null) {
