@@ -233,3 +233,16 @@ p {
     padding: 18px 0;
   }
 }
+header .language {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 13px;
+  -webkit-app-region: no-drag;
+}
+header .language select {
+  width: auto;
+  padding: 5px;
+  cursor: pointer;
+}

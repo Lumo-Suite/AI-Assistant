@@ -16,6 +16,18 @@ function number(text) {
 
 // Only accept complete reminder commands. Anything ambiguous stays in the editor.
 export function parseReminder(input, now = Date.now()) {
+  // Match the localized quick reminder templates only after a task is added.
+  const quick = input
+    .trim()
+    .match(
+      /^(?:Remind me tomorrow at 3 PM|明日の午後3時に通知|Recuérdame mañana a las 15)\s+(.+)$/i,
+    );
+  if (quick) {
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(15, 0, 0, 0);
+    return { text: quick[1], time: +tomorrow, repeat: "once" };
+  }
   const raw = input
     .trim()
     .replace(/^(?:请)?(?:帮我)?(?:设置)?提醒我?[,，:：\s]*/, "");

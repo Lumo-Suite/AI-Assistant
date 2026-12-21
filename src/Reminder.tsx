@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { useState } from "react";
 import { BellPlus, Pencil, Check } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -41,7 +42,7 @@ export function Reminder({
       setOpen(false);
       onSaved?.(saved);
     } catch (e) {
-      warn(String(e).split("Error: ").at(-1) || "保存失败");
+      warn(String(e).split("Error: ").at(-1) || tr("保存失败"));
     } finally {
       setSaving(false);
     }
@@ -55,7 +56,7 @@ export function Reminder({
       }}
     >
       <Dialog.Trigger asChild>
-        <button title={title} aria-label={title}>
+        <button title={tr(title)} aria-label={tr(title)}>
           {entry ? <Pencil /> : <BellPlus />}
           {!entry && title}
         </button>
@@ -63,10 +64,10 @@ export function Reminder({
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content className="modal" aria-describedby={undefined}>
-          <Dialog.Title>{title}</Dialog.Title>
+          <Dialog.Title>{tr(title)}</Dialog.Title>
           <form onSubmit={save}>
             <label>
-              内容
+              {tr("内容")}
               <textarea
                 className="reminder-text"
                 name="text"
@@ -77,7 +78,7 @@ export function Reminder({
             </label>
             <div className="line">
               <label className="grow">
-                时间
+                {tr("时间")}
                 <input
                   name="time"
                   type="datetime-local"
@@ -92,11 +93,11 @@ export function Reminder({
                 />
               </label>
               <label>
-                重复
+                {tr("重复")}
                 <select name="repeat" defaultValue={entry?.repeat || "once"}>
-                  <option value="once">单次</option>
-                  <option value="daily">每天</option>
-                  <option value="weekly">每周</option>
+                  <option value="once">{tr("单次")}</option>
+                  <option value="daily">{tr("每天")}</option>
+                  <option value="weekly">{tr("每周")}</option>
                 </select>
               </label>
             </div>
@@ -108,11 +109,11 @@ export function Reminder({
             <div className="line">
               <span className="grow" />
               <Dialog.Close asChild>
-                <button type="button">取消</button>
+                <button type="button">{tr("取消")}</button>
               </Dialog.Close>
               <button className="primary" disabled={saving}>
                 <Check />
-                保存
+                {tr("保存")}
               </button>
             </div>
           </form>

@@ -80,6 +80,7 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(admin.url);
+  await page.getByLabel("Language", { exact: true }).selectOption("zh-CN");
   const address = page.getByLabel("邮箱地址");
   const secret = page.getByLabel("应用专用密码或邮箱授权码");
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -489,7 +490,7 @@ try {
     await new Promise((r) => setTimeout(r, 10));
   assert.equal(admin.active(), false);
   release();
-  const second = await openMailAdmin({ db, emit: () => {} });
+  const second = await openMailAdmin({ db, language: "zh-CN", emit: () => {} });
   try {
     await page.goto(second.url);
     await address.waitFor();

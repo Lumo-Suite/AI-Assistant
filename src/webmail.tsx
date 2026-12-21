@@ -1,3 +1,4 @@
+import { tr, locale, LanguageSelect, useLanguage } from "./i18n";
 import { createRoot } from "react-dom/client";
 import { useState, useEffect, type FormEvent } from "react";
 import {
@@ -76,6 +77,7 @@ history.replaceState(null, "", "/");
 let session = "";
 let ended = false;
 function Page() {
+  const language = useLanguage();
   const [state, set] = useState<State>();
   const [closed, close] = useState(false);
   const [busy, wait] = useState(false);
@@ -88,6 +90,9 @@ function Page() {
   const service = google ? "Google" : "Microsoft";
   const [login, setLogin] = useState("");
   const [view, switchView] = useState("邮箱管理");
+  useEffect(() => {
+    document.title = tr(view) + " · AI Assistant";
+  }, [view, language]);
   const [remote, updateRemote] = useState<Remote | null>();
   const [profile, select] = useState<Model>();
   const [message, show] = useState("");
@@ -222,7 +227,9 @@ function Page() {
     if (outlook || google) {
       if (
         editing &&
-        !confirm("重新登录成功后会关闭旧连接并清空尚未保存的回复，确认继续？")
+        !confirm(
+          tr("重新登录成功后会关闭旧连接并清空尚未保存的回复，确认继续？"),
+        )
       )
         return;
       const input = form.elements.namedItem(
@@ -240,13 +247,16 @@ function Page() {
     if (
       (editing || provider === "自定义 IMAP") &&
       !confirm(
-        "向 " +
+        tr("向") +
+          " " +
           (editing?.host ?? String(values.host).trim().toLowerCase()) +
-          "（TLS 993）提交 " +
+          tr("（TLS 993）提交") +
+          " " +
           values.address +
-          " 的授权码进行验证？" +
+          " " +
+          tr("的授权码进行验证？") +
           (editing
-            ? "更新成功后会关闭该邮箱的旧连接，清空桌面端尚未保存的回复。"
+            ? tr("更新成功后会关闭该邮箱的旧连接，清空桌面端尚未保存的回复。")
             : ""),
       )
     )
@@ -261,10 +271,11 @@ function Page() {
           <strong>
             <Mail /> AI Assistant
           </strong>
+          <LanguageSelect />
           {state && (
             <button onClick={() => send("close")}>
               <LogOut />
-              结束管理
+              {tr("结束管理")}
             </button>
           )}
         </div>
@@ -272,24 +283,24 @@ function Page() {
       <main>
         {!state ? (
           <section role="status">
-            <h1>{closed ? "管理已结束" : "正在连接桌面端"}</h1>
-            {closed && <p>请从桌面端「设置」重新打开本机管理。</p>}
+            <h1>{closed ? tr("管理已结束") : tr("正在连接桌面端")}</h1>
+            {closed && <p>{tr("请从桌面端「设置」重新打开本机管理。")}</p>}
           </section>
         ) : (
           <>
             <div className="bar">
-              <h1>本机管理</h1>
+              <h1>{tr("本机管理")}</h1>
               <small>
                 <Monitor />
-                仅本机 ·{" "}
-                {new Date(state.expires).toLocaleTimeString("zh-CN", {
+                {tr("仅本机 ·")}{" "}
+                {new Date(state.expires).toLocaleTimeString(locale, {
                   hour: "2-digit",
                   minute: "2-digit",
                 })}{" "}
-                到期
+                {tr("到期")}
               </small>
             </div>
-            <nav aria-label="管理项目">
+            <nav aria-label={tr("管理项目")}>
               {["邮箱管理", "模型服务", "远程工作"].map((value) => (
                 <button
                   key={String(value)}
@@ -315,7 +326,7 @@ function Page() {
                   ) : (
                     <Laptop />
                   )}
-                  {value}
+                  {tr(value)}
                 </button>
               ))}
             </nav>
@@ -331,10 +342,12 @@ function Page() {
               <div className="layout">
                 <section>
                   <div className="bar heading">
-                    <h2>模型列表 · {state.models.length}</h2>
+                    <h2>
+                      {tr("模型列表 ·")} {state.models.length}
+                    </h2>
                     <button
                       disabled={busy}
-                      title="刷新列表"
+                      title={tr("刷新列表")}
                       onClick={() => send("list")}
                     >
                       <RefreshCw />
@@ -343,7 +356,7 @@ function Page() {
                   {!state.models.length && (
                     <div className="empty">
                       <Cpu />
-                      暂无模型
+                      {tr("暂无模型")}
                     </div>
                   )}
                   {state.models.map((m) => (
@@ -353,14 +366,14 @@ function Page() {
                         <b>{m.model}</b>
                         <small>{m.url}</small>
                         <small>
-                          {m.vision ? "文字与图片" : "文字"} ·{" "}
-                          {m.hasKey ? "已保存密钥" : "无密钥"}
+                          {m.vision ? tr("文字与图片") : tr("文字")} ·{" "}
+                          {m.hasKey ? tr("已保存密钥") : tr("无密钥")}
                         </small>
                       </div>
                       {state.activeModel === m.id ? (
                         <small className="default">
                           <Star />
-                          默认
+                          {tr("默认")}
                         </small>
                       ) : (
                         <button
@@ -368,9 +381,12 @@ function Page() {
                           onClick={() => {
                             if (
                               confirm(
-                                "将 " +
+                                tr("将") +
+                                  " " +
                                   m.model +
-                                  " 设为默认模型？后续请求将发送到 " +
+                                  " " +
+                                  tr("设为默认模型？后续请求将发送到") +
+                                  " " +
                                   m.url,
                               )
                             )
@@ -382,11 +398,11 @@ function Page() {
                           }}
                         >
                           <Star />
-                          设为默认
+                          {tr("设为默认")}
                         </button>
                       )}
                       <button
-                        title="编辑模型"
+                        title={tr("编辑模型")}
                         disabled={busy}
                         onClick={() => {
                           select(m);
@@ -397,11 +413,17 @@ function Page() {
                         <Pencil />
                       </button>
                       <button
-                        title="删除模型"
+                        title={tr("删除模型")}
                         disabled={busy}
                         onClick={() => {
                           if (
-                            confirm("删除 " + m.model + " 和本机保存的密钥？")
+                            confirm(
+                              tr("删除") +
+                                " " +
+                                m.model +
+                                " " +
+                                tr("和本机保存的密钥？"),
+                            )
                           )
                             void send("modelRemove", {
                               id: m.id,
@@ -438,9 +460,11 @@ function Page() {
               <div className="layout">
                 <section>
                   <div className="bar heading">
-                    <h2>已连接邮箱 · {state.accounts.length}</h2>
+                    <h2>
+                      {tr("已连接邮箱 ·")} {state.accounts.length}
+                    </h2>
                     <button
-                      title="刷新列表"
+                      title={tr("刷新列表")}
                       disabled={busy || !!login}
                       onClick={() => send("list")}
                     >
@@ -450,7 +474,7 @@ function Page() {
                   {!state.accounts.length && (
                     <div className="empty">
                       <Inbox />
-                      暂无已连接的 IMAP 邮箱
+                      {tr("暂无已连接的 IMAP 邮箱")}
                     </div>
                   )}
                   {state.accounts.map((a) => (
@@ -468,13 +492,13 @@ function Page() {
                             target="_blank"
                             rel="noreferrer"
                           >
-                            管理 Google 授权
+                            {tr("管理 Google 授权")}
                           </a>
                         )}
                       </div>
                       {state.providers.includes(a.provider) && (
                         <button
-                          title="更新授权"
+                          title={tr("更新授权")}
                           disabled={busy || !!login}
                           onClick={() => {
                             edit(a);
@@ -484,21 +508,24 @@ function Page() {
                           }}
                         >
                           <KeyRound />
-                          更新授权
+                          {tr("更新授权")}
                         </button>
                       )}
                       <button
-                        title="移除连接"
+                        title={tr("移除连接")}
                         disabled={busy || !!login}
                         onClick={() => {
                           if (
                             confirm(
-                              "移除本机连接 " +
+                              tr("移除本机连接") +
+                                " " +
                                 a.address +
                                 "（" +
                                 a.host +
                                 "）" +
-                                "？桌面端该邮箱尚未保存的回复将清空。邮箱原件和服务商授权保持不变。",
+                                tr(
+                                  "？桌面端该邮箱尚未保存的回复将清空。邮箱原件和服务商授权保持不变。",
+                                ),
                             )
                           )
                             void send("remove", {
@@ -511,17 +538,17 @@ function Page() {
                       </button>
                     </div>
                   ))}
-                  {message && <p role="status">{message}</p>}
+                  {message && <p role="status">{tr(message)}</p>}
                 </section>
                 <form
                   key={editing?.revision ?? state.accounts.length}
                   onSubmit={submit}
                   autoComplete="off"
                 >
-                  <h2>{editing ? "更新授权" : "添加邮箱"}</h2>
+                  <h2>{editing ? tr("更新授权") : tr("添加邮箱")}</h2>
                   <fieldset disabled={busy || !!login}>
                     <label>
-                      邮件服务
+                      {tr("邮件服务")}
                       <select
                         name="provider"
                         value={provider}
@@ -534,12 +561,14 @@ function Page() {
                         disabled={!!editing}
                       >
                         {state.providers.map((name) => (
-                          <option key={name}>{name}</option>
+                          <option key={name} value={name}>
+                            {tr(name)}
+                          </option>
                         ))}
                       </select>
                     </label>
                     <label>
-                      邮箱地址
+                      {tr("邮箱地址")}
                       <input
                         type="email"
                         name="address"
@@ -552,7 +581,7 @@ function Page() {
                     </label>
                     {provider === "Gmail" && !editing?.clientId && (
                       <label>
-                        登录方式
+                        {tr("登录方式")}
                         <select
                           value={googleMode ? "google" : "password"}
                           onChange={(e) => {
@@ -561,8 +590,8 @@ function Page() {
                             show("");
                           }}
                         >
-                          <option value="password">应用专用密码</option>
-                          <option value="google">Google 登录</option>
+                          <option value="password">{tr("应用专用密码")}</option>
+                          <option value="google">{tr("Google 登录")}</option>
                         </select>
                       </label>
                     )}
@@ -570,7 +599,7 @@ function Page() {
                       <GoogleFields account={editing} state={state} />
                     ) : outlook ? (
                       <label>
-                        Microsoft 应用 ID
+                        {tr("Microsoft 应用 ID")}
                         <input
                           name="clientId"
                           required
@@ -578,7 +607,7 @@ function Page() {
                           defaultValue={
                             editing?.clientId || state.microsoftClientId
                           }
-                          placeholder="Entra 公共客户端 ID"
+                          placeholder={tr("Entra 公共客户端 ID")}
                         />
                       </label>
                     ) : (
@@ -590,7 +619,7 @@ function Page() {
                     )}
                     <small>
                       <LockKeyhole />
-                      IMAP · TLS 993 · 系统钥匙串加密
+                      {tr("IMAP · TLS 993 · 系统钥匙串加密")}
                     </small>
                     {error && <p role="alert">{error}</p>}
                     {!login && (
@@ -604,25 +633,27 @@ function Page() {
                               warn("");
                             }}
                           >
-                            取消
+                            {tr("取消")}
                           </button>
                         )}
                         <button className="primary">
                           {editing ? <Check /> : <Plus />}
                           {busy
-                            ? "处理中"
+                            ? tr("处理中")
                             : outlook || google
-                              ? "准备 " + service + " 登录"
+                              ? tr("准备") + " " + service + " " + tr("登录")
                               : editing
-                                ? "验证并更新"
-                                : "验证并添加"}
+                                ? tr("验证并更新")
+                                : tr("验证并添加")}
                         </button>
                       </div>
                     )}
                   </fieldset>
                   {login && (
                     <>
-                      <p role="status">等待 {service} 授权</p>
+                      <p role="status">
+                        {tr("等待")} {service} {tr("授权")}
+                      </p>
                       <div className="buttons">
                         <button
                           type="button"
@@ -630,7 +661,7 @@ function Page() {
                           onClick={() => send("mailLoginCancel")}
                         >
                           <X />
-                          取消登录
+                          {tr("取消登录")}
                         </button>
                         <button
                           type="button"
@@ -640,7 +671,7 @@ function Page() {
                           }
                         >
                           <ExternalLink />
-                          登录 {service}
+                          {tr("登录")} {service}
                         </button>
                       </div>
                     </>
@@ -663,7 +694,7 @@ function GoogleFields({ account, state }: { account?: Account; state: State }) {
   return (
     <>
       <label>
-        Google 桌面客户端 ID
+        {tr("Google 桌面客户端 ID")}
         <input
           name="clientId"
           value={id}
@@ -674,7 +705,7 @@ function GoogleFields({ account, state }: { account?: Account; state: State }) {
         />
       </label>
       <label>
-        Google 客户端密钥
+        {tr("Google 客户端密钥")}
         <input
           key={id}
           type="password"
@@ -682,11 +713,13 @@ function GoogleFields({ account, state }: { account?: Account; state: State }) {
           autoComplete="new-password"
           maxLength={512}
           required={!saved}
-          placeholder={saved ? "留空使用已有配置" : "桌面应用客户端密钥"}
+          placeholder={
+            saved ? tr("留空使用已有配置") : tr("桌面应用客户端密钥")
+          }
         />
       </label>
       <small>
-        Google IMAP 授权范围包括读取、撰写、发送及永久删除所有邮件。
+        {tr("Google IMAP 授权范围包括读取、撰写、发送及永久删除所有邮件。")}
       </small>
     </>
   );
@@ -705,22 +738,25 @@ function RemotePanel({
   send: (op: string, fields?: object) => Promise<void>;
 }) {
   const label = (type: string | null) =>
-    ({
-      verify: "项目测试",
-      build: "项目构建",
-      table: "网页表格",
-      start: "项目任务",
-    })[type ?? ""] ?? "任务";
-  const time = (stamp: number) => new Date(stamp).toLocaleTimeString("zh-CN");
+    tr(
+      {
+        verify: "项目测试",
+        build: "项目构建",
+        table: "网页表格",
+        start: "项目任务",
+      }[type ?? ""] ?? "任务",
+    );
+  const time = (stamp: number) => new Date(stamp).toLocaleTimeString(locale);
   function cancel(taskId: string, queued: boolean) {
     if (
       !r ||
       !confirm(
-        "取消" +
-          (queued ? "排队任务" : "运行中任务") +
+        tr("取消") +
+          " " +
+          (queued ? tr("排队任务") : tr("运行中任务")) +
           " " +
           taskId.slice(0, 8) +
-          "？已完成的改动会保留。",
+          tr("？已完成的改动会保留。"),
       )
     )
       return;
@@ -734,9 +770,9 @@ function RemotePanel({
   return (
     <section className="remote">
       <div className="bar heading">
-        <h2>本机远程工作</h2>
+        <h2>{tr("本机远程工作")}</h2>
         <button
-          title="刷新远程状态"
+          title={tr("刷新远程状态")}
           disabled={busy}
           onClick={() => send("remoteStatus")}
         >
@@ -744,11 +780,11 @@ function RemotePanel({
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status">{tr(message)}</p>}
       {!r ? (
         <div className="empty">
           <Laptop />
-          {r === null ? "远程工作未开启" : "正在读取连接"}
+          {r === null ? tr("远程工作未开启") : tr("正在读取连接")}
         </div>
       ) : (
         <>
@@ -758,10 +794,14 @@ function RemotePanel({
               <b>{r.project}</b>
               <small>
                 {r.device
-                  ? "已配对 · " + r.device
+                  ? tr("已配对 ·") + " " + r.device
                   : r.expires > Date.now()
-                    ? "等待配对 · " + time(r.expires) + " 到期"
-                    : "配对已过期"}
+                    ? tr("等待配对 ·") +
+                      " " +
+                      time(r.expires) +
+                      " " +
+                      tr("到期")
+                    : tr("配对已过期")}
               </small>
             </div>
             <button
@@ -769,11 +809,17 @@ function RemotePanel({
               onClick={() => {
                 if (
                   confirm(
-                    "关闭 " +
+                    tr("关闭") +
+                      " " +
                       r.project +
-                      " 的远程工作？将断开连接并取消当前任务及 " +
+                      " " +
+                      tr("的远程工作？将断开连接并取消当前任务及") +
+                      " " +
                       r.queue.length +
-                      " 项排队任务。已写入的文件会保留，本次撤销记录将清空。",
+                      " " +
+                      tr(
+                        "项排队任务。已写入的文件会保留，本次撤销记录将清空。",
+                      ),
                   )
                 )
                   void send("remoteStop", {
@@ -785,29 +831,34 @@ function RemotePanel({
               }}
             >
               <Unplug />
-              关闭远程工作
+              {tr("关闭远程工作")}
             </button>
           </div>
           {r.recoveryError && (
-            <p role="alert">恢复记录保存失败，请在桌面端核对</p>
+            <p role="alert">{tr("恢复记录保存失败，请在桌面端核对")}</p>
           )}
-          <h2 className="heading">当前状态 · {r.status}</h2>
+          <h2 className="heading">
+            {tr("当前状态 ·")} {tr(r.status)}
+          </h2>
           {r.taskId && (
             <div className="row">
               <div className="identity">
                 <b>
                   {label(r.type)} · {r.taskId.slice(0, 8)}
                 </b>
-                <small>已记录 {r.steps} 步</small>
+                <small>
+                  {tr("已记录")} {r.steps} {tr("步")}
+                </small>
               </div>
               <button disabled={busy} onClick={() => cancel(r.taskId!, false)}>
                 <CircleStop />
-                取消任务
+                {tr("取消任务")}
               </button>
             </div>
           )}
           <h2 className="heading">
-            排队 {r.queue.length} 项 · 待恢复 {r.recovery} 项
+            {tr("排队")} {r.queue.length} {tr("项 · 待恢复")} {r.recovery}{" "}
+            {tr("项")}
           </h2>
           {r.queue.map((job, i) => (
             <div className="row" key={job.taskId}>
@@ -819,11 +870,11 @@ function RemotePanel({
               </div>
               <button disabled={busy} onClick={() => cancel(job.taskId, true)}>
                 <CircleStop />
-                取消排队
+                {tr("取消排队")}
               </button>
             </div>
           ))}
-          {r.recent.length > 0 && <h2 className="heading">最近结果</h2>}
+          {r.recent.length > 0 && <h2 className="heading">{tr("最近结果")}</h2>}
           {r.recent.map((job) => (
             <div className="row" key={job.taskId}>
               <div className="identity">
@@ -832,7 +883,7 @@ function RemotePanel({
                 </b>
                 <small>{time(job.ended)}</small>
               </div>
-              <span>{job.status}</span>
+              <span>{tr(job.status)}</span>
             </div>
           ))}
         </>
@@ -872,7 +923,11 @@ function ModelForm({
     if (
       test &&
       !confirm(
-        "向 " + address + " 发送一条 Reply OK 测试请求？服务商可能计费。",
+        tr("向") +
+          " " +
+          address +
+          " " +
+          tr("发送一条 Reply OK 测试请求？服务商可能计费。"),
       )
     )
       return;
@@ -880,11 +935,13 @@ function ModelForm({
       !test &&
       (active === null || profile?.id === active) &&
       !confirm(
-        "默认模型将使用 " +
+        tr("默认模型将使用") +
+          " " +
           data.model +
-          "，后续请求将发送到 " +
+          tr("，后续请求将发送到") +
+          " " +
           address +
-          "。确认保存？",
+          tr("。确认保存？"),
       )
     )
       return;
@@ -900,10 +957,10 @@ function ModelForm({
   }
   return (
     <form onSubmit={submit} autoComplete="off" onChange={reset}>
-      <h2>{profile ? "编辑模型" : "添加模型"}</h2>
+      <h2>{profile ? tr("编辑模型") : tr("添加模型")}</h2>
       <fieldset disabled={busy}>
         <label>
-          服务地址
+          {tr("服务地址")}
           <input
             name="url"
             type="url"
@@ -915,7 +972,7 @@ function ModelForm({
           />
         </label>
         <label>
-          模型名称
+          {tr("模型名称")}
           <input
             name="model"
             defaultValue={profile?.model}
@@ -933,13 +990,13 @@ function ModelForm({
             maxLength={2048}
             disabled={clearKey}
             placeholder={
-              profile?.hasKey && !changed ? "留空保留现有密钥" : "可选"
+              profile?.hasKey && !changed ? tr("留空保留现有密钥") : tr("可选")
             }
           />
         </label>
         {profile?.hasKey &&
           (changed ? (
-            <small>地址已变更，原密钥不会沿用</small>
+            <small>{tr("地址已变更，原密钥不会沿用")}</small>
           ) : (
             <label className="check">
               <input
@@ -947,7 +1004,7 @@ function ModelForm({
                 checked={clearKey}
                 onChange={(e) => clear(e.target.checked)}
               />
-              清除已保存的密钥
+              {tr("清除已保存的密钥")}
             </label>
           ))}
         <label className="check">
@@ -956,23 +1013,23 @@ function ModelForm({
             type="checkbox"
             defaultChecked={profile?.vision}
           />
-          支持图片输入
+          {tr("支持图片输入")}
         </label>
-        {message && <p role="status">{message}</p>}
+        {message && <p role="status">{tr(message)}</p>}
         {error && <p role="alert">{error}</p>}
         <div className="buttons">
           {profile && (
-            <button type="button" title="取消编辑" onClick={cancel}>
+            <button type="button" title={tr("取消编辑")} onClick={cancel}>
               <X />
             </button>
           )}
           <button type="submit" value="test">
             <Plug />
-            测试连接
+            {tr("测试连接")}
           </button>
           <button className="primary" type="submit" value="save">
             <Save />
-            保存
+            {tr("保存")}
           </button>
         </div>
       </fieldset>

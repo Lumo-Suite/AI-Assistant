@@ -421,6 +421,7 @@ function start() {
         try {
           mailAdmin?.close();
           mailAdmin = await openMailAdmin({
+            language: data?.language,
             db,
             storage: safeStorage,
             emit,

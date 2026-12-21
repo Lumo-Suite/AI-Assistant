@@ -1,3 +1,4 @@
+import { tr, locale } from "./i18n";
 import { useState } from "react";
 import {
   GitBranch,
@@ -89,7 +90,7 @@ export function GitHub() {
     try {
       await task();
     } catch (e) {
-      const error = e instanceof Error ? e.message : "操作失败";
+      const error = e instanceof Error ? e.message : tr("操作失败");
       if (error.includes("写入结果不确定")) setUncertain(true);
       notify(error);
     } finally {
@@ -143,7 +144,7 @@ export function GitHub() {
         id: crypto.randomUUID(),
       });
       setSite(undefined);
-      notify("已提交发布任务 · " + result.url);
+      notify(tr("已提交发布任务 ·") + " " + result.url);
       setRuns(undefined);
     });
   const review = (p: Repository["pulls"][number]) =>
@@ -180,12 +181,12 @@ export function GitHub() {
       );
       changeDraft("", "");
       if (mode === "branch") setName("codex/");
-      const done = receipt.action + "成功 · " + receipt.url;
+      const done = receipt.action + " " + tr("成功 ·") + " " + receipt.url;
       try {
         await read();
         notify(done);
       } catch {
-        notify(done + " · 刷新失败");
+        notify(done + " " + tr("· 刷新失败"));
       }
     });
   const branches = repo?.branches.map((b) => (
@@ -199,7 +200,7 @@ export function GitHub() {
         <h3 className="grow">{repo?.repo ?? "GitHub"}</h3>
         <button disabled={busy} onClick={() => run(read)}>
           <RefreshCw />
-          {busy ? "处理中" : repo ? "刷新" : "读取 GitHub"}
+          {busy ? tr("处理中") : repo ? tr("刷新") : tr("读取 GitHub")}
         </button>
       </div>
       {repo && (
@@ -210,45 +211,48 @@ export function GitHub() {
           <div className="line wrap">
             <button disabled={busy} onClick={() => run(loadRuns)}>
               <Activity />
-              {runs ? "刷新运行" : "查看运行"}
+              {runs ? tr("刷新运行") : tr("查看运行")}
             </button>
             <button disabled={busy || uncertain} onClick={preview}>
               <Rocket />
-              预览网站发布
+              {tr("预览网站发布")}
             </button>
           </div>
           {site && (
             <div>
               <p className="prose-text">
-                {site.url} · {site.public ? "对外公开" : "按 Pages 设置"} ·
-                覆盖现有网站
+                {site.url} ·{" "}
+                {site.public ? tr("对外公开") : tr("按 Pages 设置")}{" "}
+                {tr("· 覆盖现有网站")}
               </p>
               <p className="prose-text">
                 public/ · {site.branch} · {site.sha}
               </p>
               <button disabled={busy || uncertain} onClick={deploy}>
                 <Rocket />
-                申请发布
+                {tr("申请发布")}
               </button>
             </div>
           )}
           {runs && (
             <details open>
-              <summary>最近运行 · {runs.length} / 上限 20</summary>
+              <summary>
+                {tr("最近运行 ·")} {runs.length} {tr("/ 上限 20")}
+              </summary>
               {runs.map((r) => (
                 <details key={r.id}>
                   <summary className="prose-text">
-                    {r.name} · {r.state} {r.watching && "· 监控中"}
+                    {r.name} · {r.state} {r.watching && tr("· 监控中")}
                   </summary>
                   <p className="prose-text">
                     {r.branch} · {r.sha} ·{" "}
-                    {new Date(r.updated).toLocaleString()}
+                    {new Date(r.updated).toLocaleString(locale)}
                   </p>
                   <p className="prose-text">{r.url}</p>
                   {!r.completed && (
                     <button disabled={busy} onClick={() => monitor(r)}>
                       {r.watching ? <BellOff /> : <Bell />}
-                      {r.watching ? "停止监控" : "监控至结束"}
+                      {r.watching ? tr("停止监控") : tr("监控至结束")}
                     </button>
                   )}
                 </details>
@@ -256,7 +260,9 @@ export function GitHub() {
             </details>
           )}
           <details>
-            <summary>开放的 Issue · {repo.issues.length}</summary>
+            <summary>
+              {tr("开放的 Issue ·")} {repo.issues.length}
+            </summary>
             {repo.issues.map((i) => (
               <details key={i.number}>
                 <summary>
@@ -267,7 +273,9 @@ export function GitHub() {
             ))}
           </details>
           <details>
-            <summary>远端分支 · {repo.branches.length}</summary>
+            <summary>
+              {tr("远端分支 ·")} {repo.branches.length}
+            </summary>
             {repo.branches.map((b) => (
               <p className="prose-text" key={b.name}>
                 {b.name} · {b.sha.slice(0, 10)}
@@ -275,16 +283,18 @@ export function GitHub() {
             ))}
           </details>
           <details>
-            <summary>开放的 PR · {repo.pulls.length}</summary>
+            <summary>
+              {tr("开放的 PR ·")} {repo.pulls.length}
+            </summary>
             {repo.pulls.map((p) => (
               <div key={p.number} className="line wrap">
                 <p className="grow prose-text">
-                  #{p.number} {p.draft ? "草稿" : ""} · {p.title} · {p.head} →{" "}
-                  {p.base}
+                  #{p.number} {p.draft ? tr("草稿") : ""} · {p.title} · {p.head}{" "}
+                  → {p.base}
                 </p>
                 <button disabled={busy} onClick={() => review(p)}>
                   <MessageSquare />
-                  查看差异
+                  {tr("查看差异")}
                 </button>
               </div>
             ))}
@@ -308,7 +318,7 @@ export function GitHub() {
                   }}
                 >
                   <Icon />
-                  {labels[m]}
+                  {tr(labels[m])}
                 </button>
               );
             })}
@@ -328,7 +338,7 @@ export function GitHub() {
               <>
                 <strong>
                   PR #{diff.number} · {diff.sha.slice(0, 10)} ·{" "}
-                  {diff.files.length}/{diff.total} 个文件
+                  {diff.files.length}/{diff.total} {tr("个文件")}
                 </strong>
                 {diff.files.map((f) => (
                   <details key={f.name}>
@@ -336,7 +346,7 @@ export function GitHub() {
                       {f.name} · +{f.additions} −{f.deletions}
                     </summary>
                     <pre className="prose-text">{f.patch}</pre>
-                    {f.partial && <small>文件差异不完整</small>}
+                    {f.partial && <small>{tr("文件差异不完整")}</small>}
                   </details>
                 ))}
               </>
@@ -345,18 +355,18 @@ export function GitHub() {
               <div className="line wrap">
                 {mode === "pull" && (
                   <select
-                    aria-label="来源分支"
+                    aria-label={tr("来源分支")}
                     value={head}
                     onChange={(e) => setHead(e.target.value)}
                   >
-                    <option value="">选择来源分支</option>
+                    <option value="">{tr("选择来源分支")}</option>
                     {branches}
                   </select>
                 )}
                 <label>
-                  {mode === "pull" ? "合并到" : "基于"}{" "}
+                  {mode === "pull" ? tr("合并到") : tr("基于")}{" "}
                   <select
-                    aria-label="基准分支"
+                    aria-label={tr("基准分支")}
                     value={base}
                     onChange={(e) =>
                       (mode === "branch" ? setSource : setTarget)(
@@ -364,7 +374,7 @@ export function GitHub() {
                       )
                     }
                   >
-                    <option value="">选择基准分支</option>
+                    <option value="">{tr("选择基准分支")}</option>
                     {branches}
                   </select>
                 </label>
@@ -372,7 +382,7 @@ export function GitHub() {
             )}
             {mode === "branch" ? (
               <input
-                aria-label="新分支名称"
+                aria-label={tr("新分支名称")}
                 maxLength={120}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -381,14 +391,14 @@ export function GitHub() {
               <>
                 {mode !== "comment" && (
                   <input
-                    placeholder="标题"
+                    placeholder={tr("标题")}
                     maxLength={200}
                     value={title}
                     onChange={(e) => changeDraft(e.target.value, body)}
                   />
                 )}
                 <textarea
-                  placeholder={mode === "comment" ? "审查意见" : "说明"}
+                  placeholder={mode === "comment" ? tr("审查意见") : tr("说明")}
                   rows={4}
                   maxLength={4000}
                   value={body}
@@ -408,7 +418,7 @@ export function GitHub() {
               onClick={submit}
             >
               <Plus />
-              {labels[mode]}
+              {tr(labels[mode])}
             </button>
           </fieldset>
         </>

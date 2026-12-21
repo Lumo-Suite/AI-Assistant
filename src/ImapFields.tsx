@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { useState } from "react";
 
 export function ImapFields({
@@ -12,7 +13,7 @@ export function ImapFields({
     <>
       {provider === "自定义 IMAP" && (
         <label>
-          IMAP 主机 · TLS 993
+          {tr("IMAP 主机 · TLS 993")}
           <input
             required
             name="host"
@@ -27,7 +28,7 @@ export function ImapFields({
         </label>
       )}
       <label>
-        应用专用密码或邮箱授权码
+        {tr("应用专用密码或邮箱授权码")}
         <input
           key={host}
           required

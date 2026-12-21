@@ -1,3 +1,4 @@
+import { locale, tr } from "./i18n";
 export type RecordItem = { id: string; kind: string };
 export type Entry = RecordItem & {
   text: string;
@@ -139,7 +140,7 @@ declare global {
 export const api = window.assistant;
 export const call = api.call;
 export const dateText = (time: number) =>
-  new Date(time).toLocaleString("zh-CN", {
+  new Date(time).toLocaleString(locale, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -148,5 +149,5 @@ export const dateText = (time: number) =>
 export const local = (date: Date) =>
   new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 export function remove(id?: string) {
-  if (id && confirm("确认删除这条记录？")) void call("delete", { id });
+  if (id && confirm(tr("确认删除这条记录？"))) void call("delete", { id });
 }

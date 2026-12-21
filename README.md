@@ -15,11 +15,11 @@
 
 Turn a booking email into a trip, check a bank statement before adding it to your ledger, or send a coding task from your phone to a paired Mac. The **Electron desktop app** runs the DeepSeek DSH agent. The **Flutter client** can manage tasks and finances independently.
 
-**Beta.** The app interface is primarily in Simplified Chinese. The language links above switch the README. The mobile guide and development plan are in Chinese.
+**Beta.** The desktop app and local web admin open in English by default. Use the language menu in the top right to switch to Simplified Chinese, Japanese or Spanish. The Flutter app and some system messages are still in Chinese.
 
 [Quick start](#start) · [Mobile guide](mobile/README.md) · [Roadmap and verification](docs/development-plan.md) · [Issues](https://github.com/Lumo-Suite/AI-Assistant/issues)
 
-![The macOS travel planner with a sample Tokyo itinerary, local time zone, hotel budget and departure checklist](docs/travel.png)
+![The macOS travel planner with a sample Tokyo itinerary, local time zone, hotel budget and departure checklist](docs/travel-en.png)
 
 ## What you can do
 

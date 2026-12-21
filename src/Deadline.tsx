@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useState } from "react";
 import { AlarmClock, Check, Trash2 } from "lucide-react";
@@ -19,7 +20,7 @@ export function Deadline({
       await call("deadline", { id: item.id, time, originalTime: entry?.time });
       show(false);
     } catch (error) {
-      warn(String(error).split("Error: ").at(-1) || "无法设置期限");
+      warn(String(error).split("Error: ").at(-1) || tr("无法设置期限"));
     } finally {
       wait(false);
     }
@@ -34,7 +35,7 @@ export function Deadline({
     >
       <Dialog.Trigger asChild>
         <button
-          title="跟进期限"
+          title={tr("跟进期限")}
           className={entry && entry.time < Date.now() ? "error" : ""}
         >
           <AlarmClock />
@@ -44,7 +45,7 @@ export function Deadline({
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content className="modal">
-          <Dialog.Title>跟进期限</Dialog.Title>
+          <Dialog.Title>{tr("跟进期限")}</Dialog.Title>
           <Dialog.Description className="prose-text">
             {item.subject}
           </Dialog.Description>
@@ -59,7 +60,7 @@ export function Deadline({
             }}
           >
             <input
-              aria-label="提醒时间"
+              aria-label={tr("提醒时间")}
               type="datetime-local"
               name="deadline"
               required
@@ -81,15 +82,15 @@ export function Deadline({
                   onClick={() => save(null)}
                 >
                   <Trash2 />
-                  取消提醒
+                  {tr("取消提醒")}
                 </button>
               )}
               <Dialog.Close asChild>
-                <button type="button">返回</button>
+                <button type="button">{tr("返回")}</button>
               </Dialog.Close>
               <button className="primary" disabled={busy}>
                 <Check />
-                保存
+                {tr("保存")}
               </button>
             </div>
           </form>

@@ -1,3 +1,4 @@
+import { tr, locale } from "./i18n";
 import { useEffect, useState } from "react";
 import {
   Check,
@@ -42,7 +43,7 @@ export function Empty({ children }: { children: string }) {
 }
 export function Delete({ id }: { id?: string }) {
   return (
-    <button title="删除" onClick={() => remove(id)}>
+    <button title={tr("删除")} onClick={() => remove(id)}>
       <Trash2 />
     </button>
   );
@@ -69,14 +70,14 @@ export function ModelEditor({ initial }: { initial?: Model }) {
       <Dialog.Trigger asChild>
         <button
           className={initial ? "" : "primary"}
-          title={initial ? "编辑模型" : "添加模型"}
+          title={initial ? tr("编辑模型") : tr("添加模型")}
         >
           {initial ? (
             <Pencil />
           ) : (
             <>
               <Plus />
-              添加模型
+              {tr("添加模型")}
             </>
           )}
         </button>
@@ -84,7 +85,9 @@ export function ModelEditor({ initial }: { initial?: Model }) {
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content aria-describedby={undefined} className="modal">
-          <Dialog.Title>{initial ? "编辑模型" : "添加模型"}</Dialog.Title>
+          <Dialog.Title>
+            {initial ? tr("编辑模型") : tr("添加模型")}
+          </Dialog.Title>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -94,7 +97,7 @@ export function ModelEditor({ initial }: { initial?: Model }) {
             }}
           >
             <label>
-              服务地址
+              {tr("服务地址")}
               <input
                 required
                 type="url"
@@ -103,7 +106,7 @@ export function ModelEditor({ initial }: { initial?: Model }) {
               />
             </label>
             <label>
-              模型名称
+              {tr("模型名称")}
               <input
                 required
                 value={form.model}
@@ -115,7 +118,7 @@ export function ModelEditor({ initial }: { initial?: Model }) {
               <input
                 type="password"
                 autoComplete="off"
-                placeholder={initial ? "留空保留现有密钥" : "可选"}
+                placeholder={initial ? tr("留空保留现有密钥") : tr("可选")}
                 value={form.key || ""}
                 onChange={(e) => set({ ...form, key: e.target.value })}
               />
@@ -126,14 +129,14 @@ export function ModelEditor({ initial }: { initial?: Model }) {
                 checked={form.vision}
                 onChange={(e) => set({ ...form, vision: e.target.checked })}
               />
-              支持图片输入
+              {tr("支持图片输入")}
             </label>
             <p role="status">{status}</p>
             <div className="line">
               <button
                 type="button"
                 onClick={async () => {
-                  message("测试中…");
+                  message(tr("测试中…"));
                   try {
                     message(await call<string>("test", form));
                   } catch (e) {
@@ -141,13 +144,13 @@ export function ModelEditor({ initial }: { initial?: Model }) {
                   }
                 }}
               >
-                测试连接
+                {tr("测试连接")}
               </button>
               <span className="grow" />
               <Dialog.Close asChild>
-                <button type="button">取消</button>
+                <button type="button">{tr("取消")}</button>
               </Dialog.Close>
-              <button className="primary">保存</button>
+              <button className="primary">{tr("保存")}</button>
             </div>
           </form>
         </Dialog.Content>
@@ -164,20 +167,20 @@ export function Settings({ state }: { state: State }) {
   return (
     <>
       <div className="line">
-        <h2 className="grow">本机网页管理</h2>
+        <h2 className="grow">{tr("本机网页管理")}</h2>
         {state.mailAdminOpen && (
           <button onClick={() => call("closeMailAdmin")}>
             <CircleStop />
-            结束管理
+            {tr("结束管理")}
           </button>
         )}
-        <button onClick={() => call("mailAdmin")}>
+        <button onClick={() => call("mailAdmin", { language: locale })}>
           <Globe />
-          {state.mailAdminOpen ? "重新打开" : "打开本机管理页"}
+          {state.mailAdminOpen ? tr("重新打开") : tr("打开本机管理页")}
         </button>
       </div>
       <div className="line">
-        <h2 className="grow">模型服务</h2>
+        <h2 className="grow">{tr("模型服务")}</h2>
         <ModelEditor />
       </div>
       {state.model.map((m) => (
@@ -198,7 +201,7 @@ export function Settings({ state }: { state: State }) {
       ))}
       {state.login !== null && (
         <label className="row">
-          登录时后台启动
+          {tr("登录时后台启动")}
           <input
             type="checkbox"
             checked={state.login}
@@ -206,20 +209,20 @@ export function Settings({ state }: { state: State }) {
           />
         </label>
       )}
-      <h2>外观与声音</h2>
+      <h2>{tr("外观与声音")}</h2>
       <label className="row">
-        主题
+        {tr("主题")}
         <select
           value={p.theme}
           onChange={(e) => call("prefs", { theme: e.target.value })}
         >
-          <option value="system">跟随系统</option>
-          <option value="light">浅色</option>
-          <option value="dark">深色</option>
+          <option value="system">{tr("跟随系统")}</option>
+          <option value="light">{tr("浅色")}</option>
+          <option value="dark">{tr("深色")}</option>
         </select>
       </label>
       <label className="row">
-        自动朗读回复
+        {tr("自动朗读回复")}
         <input
           type="checkbox"
           checked={p.speak}
@@ -227,19 +230,19 @@ export function Settings({ state }: { state: State }) {
         />
       </label>
       <label className="row">
-        声音
+        {tr("声音")}
         <select
           value={p.voice}
           onChange={(e) => call("prefs", { voice: e.target.value })}
         >
-          <option value="">系统默认</option>
+          <option value="">{tr("系统默认")}</option>
           {voices.map((v, i) => (
             <option key={i}>{v}</option>
           ))}
         </select>
       </label>
       <label className="row">
-        语速 · {p.rate}
+        {tr("语速 ·")} {p.rate}
         <input
           type="range"
           min="90"
@@ -249,10 +252,10 @@ export function Settings({ state }: { state: State }) {
         />
       </label>
       <div className="line">
-        <button onClick={() => call("speak", "你好，我是你的个人助理。")}>
-          试听
+        <button onClick={() => call("speak", tr("你好，我是你的个人助理。"))}>
+          {tr("试听")}
         </button>
-        <button onClick={() => call("speak", "")}>停止</button>
+        <button onClick={() => call("speak", "")}>{tr("停止")}</button>
       </div>
     </>
   );
@@ -266,7 +269,7 @@ export function Tasks({
 }) {
   return (
     <>
-      {!tasks.length && <Empty>暂无任务</Empty>}
+      {!tasks.length && <Empty>{tr("暂无任务")}</Empty>}
       {tasks.map((t) => (
         <div className="row" key={t.id}>
           <div className="grow">
@@ -277,11 +280,11 @@ export function Tasks({
               {t.text}
             </button>
             <small>
-              {dateText(t.created)} · {t.status}
+              {dateText(t.created)} · {tr(t.status)}
             </small>
             {t.steps.length > 0 && (
               <details>
-                <summary>执行记录</summary>
+                <summary>{tr("执行记录")}</summary>
                 {t.steps.map((s, i) => (
                   <small key={i}>{s}</small>
                 ))}
@@ -290,17 +293,17 @@ export function Tasks({
             {t.error && <p className="error">{t.error}</p>}
           </div>
           {["等待执行", "执行中", "等待授权"].includes(t.status) && (
-            <button title="暂停" onClick={() => call("pause", t)}>
+            <button title={tr("暂停")} onClick={() => call("pause", t)}>
               <Pause />
             </button>
           )}
           {["已取消", "失败", "已暂停"].includes(t.status) && (
-            <button title="重新执行" onClick={() => call("retry", t)}>
+            <button title={tr("重新执行")} onClick={() => call("retry", t)}>
               <RotateCcw />
             </button>
           )}
           {["等待执行", "执行中", "等待授权", "已暂停"].includes(t.status) ? (
-            <button title="取消任务" onClick={() => call("cancel", t)}>
+            <button title={tr("取消任务")} onClick={() => call("cancel", t)}>
               <Square />
             </button>
           ) : (
@@ -320,12 +323,12 @@ export function Entries({
 }) {
   return (
     <>
-      {!entries.length && <Empty>暂无安排</Empty>}
+      {!entries.length && <Empty>{tr("暂无安排")}</Empty>}
       {entries.map((item) => (
         <div key={item.id} className="row">
           {item.auto ? (
             <button
-              title={item.enabled ? "停用" : "启用"}
+              title={item.enabled ? tr("停用") : tr("启用")}
               onClick={() => call("toggle", item)}
             >
               {item.enabled ? <Pause /> : <Play />}
@@ -333,7 +336,7 @@ export function Entries({
           ) : (
             <input
               type="checkbox"
-              aria-label={"完成 " + item.text}
+              aria-label={tr("完成") + " " + item.text}
               checked={item.done}
               onChange={() => call("toggle", item)}
             />
@@ -342,21 +345,27 @@ export function Entries({
             <span className={item.done ? "line-through" : ""}>{item.text}</span>
             <small>
               {!item.done && !item.auto && item.time <= Date.now() && (
-                <span className="error">已到期 · </span>
+                <span className="error">{tr("已到期 ·")} </span>
               )}
               {dateText(item.time)} ·{" "}
               {item.repeat === "daily"
-                ? "每天"
+                ? tr("每天")
                 : item.repeat === "weekly"
-                  ? "每周"
-                  : "单次"}
-              {item.auto ? (item.enabled ? " · 已启用" : " · 已停用") : ""}
+                  ? tr("每周")
+                  : tr("单次")}
+              {item.auto
+                ? item.enabled
+                  ? " " + tr("· 已启用")
+                  : " " + tr("· 已停用")
+                : ""}
             </small>
           </div>
           {item.source && open && (
             <button
               title={
-                item.source.startsWith("mail/") ? "查看原邮件" : "查看原对话"
+                item.source.startsWith("mail/")
+                  ? tr("查看原邮件")
+                  : tr("查看原对话")
               }
               onClick={() => open(item.source!)}
             >
@@ -365,7 +374,7 @@ export function Entries({
           )}
           {!item.auto && !item.done && item.time <= Date.now() && (
             <button
-              title="10 分钟后再提醒"
+              title={tr("10 分钟后再提醒")}
               onClick={() =>
                 call("later", { ...item, until: Date.now() + 600000 })
               }
@@ -406,7 +415,7 @@ export function Agenda({
     <>
       {!auto && (
         <div className="week line">
-          <button title="上周" onClick={() => change(-7)}>
+          <button title={tr("上周")} onClick={() => change(-7)}>
             <ChevronLeft />
           </button>
           {Array.from({ length: 7 }, (_, i) => {
@@ -419,7 +428,9 @@ export function Agenda({
                 className={shift === 0 ? "selected" : ""}
                 onClick={() => change(shift)}
               >
-                <span>{"一二三四五六日"[i]}</span>
+                <span>
+                  {d.toLocaleDateString(locale, { weekday: "short" })}
+                </span>
                 <strong>{d.getDate()}</strong>
                 {entries.some(
                   (x) =>
@@ -429,7 +440,7 @@ export function Agenda({
               </button>
             );
           })}
-          <button title="下周" onClick={() => change(7)}>
+          <button title={tr("下周")} onClick={() => change(7)}>
             <ChevronRight />
           </button>
         </div>
@@ -443,7 +454,7 @@ export function Agenda({
         }}
       >
         <input
-          placeholder={auto ? "定时执行的任务" : "添加提醒"}
+          placeholder={auto ? tr("定时执行的任务") : tr("添加提醒")}
           className="grow"
           required
           value={text}
@@ -456,19 +467,19 @@ export function Agenda({
           onChange={(e) => e.target.value && setDate(e.target.value)}
         />
         <select value={repeat} onChange={(e) => setRepeat(e.target.value)}>
-          <option value="once">单次</option>
-          <option value="daily">每天</option>
-          <option value="weekly">每周</option>
+          <option value="once">{tr("单次")}</option>
+          <option value="daily">{tr("每天")}</option>
+          <option value="weekly">{tr("每周")}</option>
         </select>
         <button className="primary">
           <Plus />
-          添加
+          {tr("添加")}
         </button>
       </form>
       {auto && (
         <button
           onClick={() => {
-            setText("根据今天的待办和未完成的事项生成早间简报");
+            setText(tr("根据今天的待办和未完成的事项生成早间简报"));
             setRepeat("daily");
             const time = new Date();
             time.setHours(8, 0, 0, 0);
@@ -477,13 +488,13 @@ export function Agenda({
           }}
         >
           <CalendarDays />
-          每日早间简报
+          {tr("每日早间简报")}
         </button>
       )}
       <h2>
         {auto
-          ? "计划任务"
-          : selected.toLocaleDateString("zh-CN", {
+          ? tr("计划任务")
+          : selected.toLocaleDateString(locale, {
               month: "long",
               day: "numeric",
             })}
@@ -517,17 +528,19 @@ export function Memories({ state }: { state: State }) {
       >
         <select value={category} onChange={(e) => choose(e.target.value)}>
           {["偏好", "事实", "个人资料", "事件", "项目"].map((k) => (
-            <option key={k}>{k}</option>
+            <option key={k} value={k}>
+              {tr(k)}
+            </option>
           ))}
         </select>
         <input
           className="grow"
           required
-          placeholder="希望助理记住什么？"
+          placeholder={tr("希望助理记住什么？")}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        <button className="primary">{id ? "保存" : "记住"}</button>
+        <button className="primary">{id ? tr("保存") : tr("记住")}</button>
         {id && (
           <button
             type="button"
@@ -536,7 +549,7 @@ export function Memories({ state }: { state: State }) {
               edit(undefined);
             }}
           >
-            取消
+            {tr("取消")}
           </button>
         )}
       </form>
@@ -545,23 +558,24 @@ export function Memories({ state }: { state: State }) {
           <div className="grow">
             {m.text}
             <small>
-              {m.category} · {m.source}
-              {m.pending ? " · 待确认" : ""}
+              {tr(m.category)} · {m.source}
+              {m.pending ? " " + tr("· 待确认") : ""}
             </small>
             {m.conflict && (
               <small>
-                将替换 {state.memory.find((x) => x.id === m.conflict)?.text}
+                {tr("将替换")}{" "}
+                {state.memory.find((x) => x.id === m.conflict)?.text}
               </small>
             )}
           </div>
           {m.pending && (
             <button onClick={() => call("accept", m)}>
               <Check />
-              确认
+              {tr("确认")}
             </button>
           )}
           <button
-            title="编辑"
+            title={tr("编辑")}
             onClick={() => {
               setText(m.text);
               choose(m.category);
@@ -573,7 +587,7 @@ export function Memories({ state }: { state: State }) {
           <Delete id={m.id} />
         </div>
       ))}
-      {!state.memory.length && <Empty>暂无记忆</Empty>}
+      {!state.memory.length && <Empty>{tr("暂无记忆")}</Empty>}
     </>
   );
 }
@@ -586,15 +600,15 @@ function DocumentRow({ doc }: { doc: LibraryDoc }) {
     if (
       action === "allow" &&
       !confirm(
-        "允许助理引用《" +
+        tr("允许助理引用《") +
           doc.name +
-          "》？正文将加入本机全文索引，相关片段可能发往模型服务。",
+          tr("》？正文将加入本机全文索引，相关片段可能发往模型服务。"),
       )
     )
       return;
     if (
       action === "archive" &&
-      !confirm("归档《" + doc.name + "》并撤销引用？恢复后仍为私密。")
+      !confirm(tr("归档《") + doc.name + tr("》并撤销引用？恢复后仍为私密。"))
     )
       return;
     await call("changeDocument", { ...ref, action, ...fields });
@@ -606,29 +620,33 @@ function DocumentRow({ doc }: { doc: LibraryDoc }) {
       <div className="grow">
         <button
           className="title"
-          title="预览与编辑"
+          title={tr("预览与编辑")}
           onClick={async () => show(await call<string>("previewDocument", ref))}
         >
           {doc.name}
         </button>
         <small>
-          {doc.category || "文档"} · {doc.size} 字符 ·{" "}
-          {!doc.revision ? "迁移未完成" : doc.allowed ? "允许引用" : "私密"}
+          {doc.category || tr("文档")} · {doc.size} {tr("字符 ·")}{" "}
+          {!doc.revision
+            ? tr("迁移未完成")
+            : doc.allowed
+              ? tr("允许引用")
+              : tr("私密")}
         </small>
       </div>
       {doc.revision && (
         <>
           {!doc.archived && (
             <button
-              title={doc.allowed ? "撤销引用" : "允许引用"}
+              title={doc.allowed ? tr("撤销引用") : tr("允许引用")}
               onClick={() => change(doc.allowed ? "deny" : "allow")}
             >
               {doc.allowed ? <LockKeyhole /> : <BookOpen />}
-              {doc.allowed ? "撤销引用" : "允许引用"}
+              {doc.allowed ? tr("撤销引用") : tr("允许引用")}
             </button>
           )}
           <button
-            title={doc.archived ? "恢复文档" : "归档文档"}
+            title={doc.archived ? tr("恢复文档") : tr("归档文档")}
             onClick={() => change(doc.archived ? "restore" : "archive")}
           >
             {doc.archived ? <ArchiveRestore /> : <Archive />}
@@ -651,7 +669,7 @@ function DocumentRow({ doc }: { doc: LibraryDoc }) {
             className="modal document-preview"
             aria-describedby={undefined}
           >
-            <Dialog.Title>预览与编辑</Dialog.Title>
+            <Dialog.Title>{tr("预览与编辑")}</Dialog.Title>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -661,12 +679,12 @@ function DocumentRow({ doc }: { doc: LibraryDoc }) {
                     Object.fromEntries(new FormData(e.currentTarget)),
                   );
                 } catch {
-                  warn("保存失败，请检查名称和分类，或重新打开文档");
+                  warn(tr("保存失败，请检查名称和分类，或重新打开文档"));
                 }
               }}
             >
               <label>
-                文档名称
+                {tr("文档名称")}
                 <input
                   required
                   name="name"
@@ -675,7 +693,7 @@ function DocumentRow({ doc }: { doc: LibraryDoc }) {
                 />
               </label>
               <label>
-                分类
+                {tr("分类")}
                 <input
                   required
                   name="category"
@@ -687,11 +705,11 @@ function DocumentRow({ doc }: { doc: LibraryDoc }) {
               {error && <p role="alert">{error}</p>}
               <div className="line">
                 <Dialog.Close asChild>
-                  <button type="button">关闭</button>
+                  <button type="button">{tr("关闭")}</button>
                 </Dialog.Close>
                 <button className="primary">
                   <Check />
-                  保存
+                  {tr("保存")}
                 </button>
               </div>
             </form>
@@ -736,7 +754,7 @@ export function Library({ state }: { state: State }) {
         <Search />
         <input
           className="grow"
-          placeholder="查找文档内容"
+          placeholder={tr("查找文档内容")}
           value={query}
           onChange={(e) => search(e.target.value)}
         />
@@ -751,7 +769,7 @@ export function Library({ state }: { state: State }) {
           }}
         >
           <Plus />
-          导入文档
+          {tr("导入文档")}
         </button>
       </div>
       <div className="line">
@@ -761,7 +779,7 @@ export function Library({ state }: { state: State }) {
           onClick={() => archive(false)}
         >
           <FileText />
-          资料
+          {tr("资料")}
         </button>
         <button
           className={archived ? "current" : ""}
@@ -769,9 +787,9 @@ export function Library({ state }: { state: State }) {
           onClick={() => archive(true)}
         >
           <Archive />
-          已归档
+          {tr("已归档")}
         </button>
-        {!enabled && <small>知识检索已停用</small>}
+        {!enabled && <small>{tr("知识检索已停用")}</small>}
       </div>
       {reports.length > 0 && (
         <div className="line wrap">
@@ -780,7 +798,7 @@ export function Library({ state }: { state: State }) {
               <small key={i}>{s}</small>
             ))}
           </div>
-          <button onClick={() => report([])}>关闭</button>
+          <button onClick={() => report([])}>{tr("关闭")}</button>
         </div>
       )}
       {shown.map((d) => (
@@ -789,14 +807,18 @@ export function Library({ state }: { state: State }) {
       {visible.map((h, i) => (
         <article key={i}>
           <h3>
-            {h.name} · 第 {h.part} 段
+            {h.name} {tr("· 第")} {h.part} {tr("段")}
           </h3>
           {h.body}
         </article>
       ))}
       {!shown.length && !visible.length && (
         <Empty>
-          {query ? "没有匹配内容" : archived ? "暂无归档" : "暂无文档"}
+          {query
+            ? tr("没有匹配内容")
+            : archived
+              ? tr("暂无归档")
+              : tr("暂无文档")}
         </Empty>
       )}
     </>
@@ -816,13 +838,13 @@ export function Skills({ state }: { state: State }) {
   return (
     <>
       <div className="line">
-        <h2 className="grow">本地技能</h2>
-        <button title="打开技能目录" onClick={() => call("skills")}>
+        <h2 className="grow">{tr("本地技能")}</h2>
+        <button title={tr("打开技能目录")} onClick={() => call("skills")}>
           <FolderOpen />
         </button>
         <button onClick={() => call("addSkill")}>
           <Plus />
-          导入技能
+          {tr("导入技能")}
         </button>
       </div>
       {state.skills.map((s) => (
@@ -830,10 +852,10 @@ export function Skills({ state }: { state: State }) {
           {s}
         </div>
       ))}
-      <h2>可用工具</h2>
+      <h2>{tr("可用工具")}</h2>
       {Object.keys(state.tools).map((k) => (
         <label className="row" key={k}>
-          {names[k]}
+          {tr(names[k])}
           <input
             type="checkbox"
             checked={!disabled.includes(k)}
@@ -857,17 +879,17 @@ export function Skills({ state }: { state: State }) {
           form.reset();
         }}
       >
-        <input name="name" required placeholder="名称" />
+        <input name="name" required placeholder={tr("名称")} />
         <input
           className="grow"
           type="url"
           name="url"
           required
-          placeholder="服务地址"
+          placeholder={tr("服务地址")}
         />
         <button>
           <Plus />
-          添加
+          {tr("添加")}
         </button>
       </form>
       {state.server.map((s) => (

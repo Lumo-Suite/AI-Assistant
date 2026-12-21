@@ -1,10 +1,12 @@
+import { tr } from "./i18n";
 import { useState } from "react";
 import { call, local, type Vacation, type State } from "./api";
 import { nights, vacationCost } from "../desktop/vacation.mjs";
 import { Hotel, Plus, Trash2, Globe, Map, Save } from "lucide-react";
 
 const destinations: Record<string, string> = {
-  "东京|大阪|京都|札幌|名古屋|东京羽田|东京成田|NRT|HND|KIX": "Asia/Tokyo",
+  "TOKYO|TOKIO|東京|OSAKA|KYOTO|大阪|京都|SAPPORO|NAGOYA|东京|札幌|名古屋|东京羽田|东京成田|NRT|HND|KIX":
+    "Asia/Tokyo",
   "首尔|釜山|ICN": "Asia/Seoul",
   "新加坡|SIN": "Asia/Singapore",
   "香港|HKG": "Asia/Hong_Kong",
@@ -47,7 +49,7 @@ export function Zone({
 }) {
   return (
     <label className="line">
-      当地时区
+      {tr("当地时区")}
       <select
         className="grow"
         value={value}
@@ -125,17 +127,17 @@ export function Vacations({
       <div className="line wrap">
         <select
           className="grow"
-          aria-label="我的旅行"
+          aria-label={tr("我的旅行")}
           value={trip.id}
           onChange={(e) => {
             set(state.vacation.find((t) => t.id === e.target.value) || empty());
             note("");
           }}
         >
-          <option value="">新旅行</option>
+          <option value="">{tr("新旅行")}</option>
           {state.vacation.map((t) => (
             <option key={t.id} value={t.id}>
-              {t.city} · {t.start} 至 {t.end}
+              {t.city} · {t.start} {tr("至")} {t.end}
             </option>
           ))}
         </select>
@@ -146,13 +148,13 @@ export function Vacations({
           }}
         >
           <Plus />
-          新旅行
+          {tr("新旅行")}
         </button>
         {trip.id && (
           <button
-            title="删除旅行"
+            title={tr("删除旅行")}
             onClick={async () => {
-              if (confirm("删除旅行和关联的酒店提醒？")) {
+              if (confirm(tr("删除旅行和关联的酒店提醒？"))) {
                 await call("delete", { id: trip.id });
                 set(empty());
                 note("");
@@ -171,7 +173,7 @@ export function Vacations({
           try {
             const item = await call<Vacation>("vacation", trip);
             set(item);
-            note("旅行已保存");
+            note(tr("旅行已保存"));
           } finally {
             wait(false);
           }
@@ -181,7 +183,7 @@ export function Vacations({
           <input
             required
             className="grow"
-            placeholder="目的地城市"
+            placeholder={tr("目的地城市")}
             value={trip.city}
             onChange={(e) =>
               patch({
@@ -191,7 +193,7 @@ export function Vacations({
             }
           />
           <label className="line">
-            成人
+            {tr("成人")}
             <input
               type="number"
               min={1}
@@ -206,13 +208,13 @@ export function Vacations({
               checked={trip.abroad}
               onChange={(e) => patch({ abroad: e.target.checked })}
             />
-            出境游
+            {tr("出境游")}
           </label>
         </div>
         <Zone value={trip.zone} change={(zone) => patch({ zone })} />
         <div className="line wrap">
           <label>
-            入住
+            {tr("入住")}
             <input
               type="date"
               required
@@ -221,7 +223,7 @@ export function Vacations({
             />
           </label>
           <label>
-            退房
+            {tr("退房")}
             <input
               required
               type="date"
@@ -230,21 +232,27 @@ export function Vacations({
               onChange={(e) => patch({ end: e.target.value })}
             />
           </label>
-          <small>{count > 0 ? count + " 晚" : "请检查入住日期"}</small>
+          <small>
+            {count === 1
+              ? tr("1 晚")
+              : count > 0
+                ? count + " " + tr("晚")
+                : tr("请检查入住日期")}
+          </small>
           <button type="button" onClick={() => call("hotel", trip)}>
             <Hotel />
-            Booking.com 查房
+            {tr("Booking.com 查房")}
           </button>
         </div>
         <div className="line wrap">
           <input
             className="grow"
-            placeholder="酒店名称"
+            placeholder={tr("酒店名称")}
             value={trip.hotel}
             onChange={(e) => patch({ hotel: e.target.value })}
           />
           <label>
-            免费取消期限
+            {tr("免费取消期限")}
             <input
               type="datetime-local"
               value={trip.cancel}
@@ -254,7 +262,7 @@ export function Vacations({
         </div>
         <div className="line wrap">
           <select
-            aria-label="预算币种"
+            aria-label={tr("预算币种")}
             value={trip.currency}
             onChange={(e) => patch({ currency: e.target.value })}
           >
@@ -263,7 +271,7 @@ export function Vacations({
             ))}
           </select>
           <label>
-            总预算
+            {tr("总预算")}
             <input
               type="number"
               min="0"
@@ -273,7 +281,7 @@ export function Vacations({
             />
           </label>
           <label>
-            住宿总价
+            {tr("住宿总价")}
             <input
               type="number"
               min="0"
@@ -283,41 +291,41 @@ export function Vacations({
             />
           </label>
           <small>
-            预计 {total.toFixed(2)} {trip.currency}
+            {tr("预计")} {total.toFixed(2)} {trip.currency}
             {trip.budget > 0 &&
               " · " +
-                (trip.budget >= total ? "剩余 " : "超出 ") +
+                (trip.budget >= total ? tr("剩余") + " " : tr("超出") + " ") +
                 Math.abs(trip.budget - total).toFixed(2)}
           </small>
         </div>
         <div className="line wrap">
-          <h2 className="grow">每日安排</h2>
+          <h2 className="grow">{tr("每日安排")}</h2>
           <button
             type="button"
             disabled={!trip.city.trim() || count < 1}
             onClick={() =>
               plan(
-                "帮我设计" +
-                  trip.city +
-                  "旅行，" +
-                  trip.start +
-                  " 至 " +
-                  trip.end +
-                  "，" +
-                  trip.people +
-                  " 位成人。预算 " +
-                  (trip.budget ? trip.budget + " " + trip.currency : "未定") +
-                  "。已安排 " +
-                  JSON.stringify(itinerary) +
-                  "。按天给出路线、交通耗时、预计支出、预约事项，并标明需要查证的信息。" +
+                tr(
+                  "请规划前往{city}的旅行（{start} 至 {end}），成人 {people} 位，预算 {budget}。已安排 {activities}。按天给出路线、交通耗时、预计支出、预约事项，并标明需要查证的信息。",
+                  {
+                    city: trip.city,
+                    start: trip.start,
+                    end: trip.end,
+                    people: trip.people,
+                    budget: trip.budget
+                      ? trip.budget + " " + trip.currency
+                      : tr("未定"),
+                    activities: JSON.stringify(itinerary),
+                  },
+                ) +
                   (trip.abroad
-                    ? "列出需要向官方核实的入境、转机和通信事项。"
+                    ? " " + tr("列出需要向官方核实的入境、转机和通信事项。")
                     : ""),
               )
             }
           >
             <Map />
-            规划路线
+            {tr("规划路线")}
           </button>
           <button
             type="button"
@@ -331,7 +339,7 @@ export function Vacations({
             }
           >
             <Plus />
-            添加活动
+            {tr("添加活动")}
           </button>
         </div>
         {itinerary.map(({ title, day, clock, cost, index }) => (
@@ -353,21 +361,21 @@ export function Vacations({
             <input
               required
               className="grow"
-              placeholder="景点或活动"
+              placeholder={tr("景点或活动")}
               value={title}
               onChange={(e) => edit(index, { title: e.target.value })}
             />
             <input
               type="number"
-              aria-label="活动费用"
+              aria-label={tr("活动费用")}
               min="0"
               step=".01"
               value={cost || ""}
-              placeholder="费用"
+              placeholder={tr("费用")}
               onChange={(e) => edit(index, { cost: +e.target.value })}
             />
             <button
-              title="移除活动"
+              title={tr("移除活动")}
               type="button"
               onClick={() =>
                 patch({
@@ -383,11 +391,11 @@ export function Vacations({
           <>
             <div className="line">
               <h2 className="grow">
-                出境准备 · {trip.checks.length}/{checklist.length}
+                {tr("出境准备 ·")} {trip.checks.length}/{checklist.length}
               </h2>
               <button type="button" onClick={() => call("consular")}>
                 <Globe />
-                中国领事服务网
+                {tr("中国领事服务网")}
               </button>
             </div>
             <div className="check-grid">
@@ -404,7 +412,7 @@ export function Vacations({
                       })
                     }
                   />
-                  {name}
+                  {tr(name)}
                 </label>
               ))}
             </div>
@@ -416,7 +424,7 @@ export function Vacations({
           </small>
           <button className="primary" disabled={busy}>
             <Save />
-            保存旅行
+            {tr("保存旅行")}
           </button>
         </div>
       </form>

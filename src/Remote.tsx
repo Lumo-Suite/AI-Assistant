@@ -1,3 +1,4 @@
+import { tr, locale } from "./i18n";
 import { useEffect, useState } from "react";
 import { call, api } from "./api";
 import { GitHub } from "./GitHub";
@@ -82,14 +83,14 @@ export function Remote() {
     return (
       <>
         <div className="line">
-          <h2 className="grow">远程工作</h2>
-          <button title="刷新地址" onClick={refresh}>
+          <h2 className="grow">{tr("远程工作")}</h2>
+          <button title={tr("刷新地址")} onClick={refresh}>
             <RefreshCw />
           </button>
         </div>
         <div className="line wrap entry">
           <select
-            aria-label="本机地址"
+            aria-label={tr("本机地址")}
             className="grow"
             value={host || snapshot.addresses[0]}
             onChange={(e) => select(e.target.value)}
@@ -107,7 +108,7 @@ export function Remote() {
               })
             }
           >
-            仅个人问答
+            {tr("仅个人问答")}
           </button>
           <button
             className="primary"
@@ -117,7 +118,7 @@ export function Remote() {
             }
           >
             <FolderOpen />
-            选择项目并开启配对
+            {tr("选择项目并开启配对")}
           </button>
           <button
             disabled={busy || !snapshot.addresses.length}
@@ -129,11 +130,11 @@ export function Remote() {
             }
           >
             <FolderPlus />
-            新建 Node 项目
+            {tr("新建 Node 项目")}
           </button>
         </div>
         {!snapshot.addresses.length && (
-          <p>未检测到可用的局域网或私人网络地址</p>
+          <p>{tr("未检测到可用的局域网或私人网络地址")}</p>
         )}
       </>
     );
@@ -142,22 +143,31 @@ export function Remote() {
     <>
       <div className="line wrap">
         <h2 className="grow">
-          {connection.project} · {connection.status}
+          {connection.project} · {tr(connection.status)}
         </h2>
         <button onClick={() => action("remoteStop")}>
           <Unplug />
-          关闭远程工作
+          {tr("关闭远程工作")}
         </button>
       </div>
       {connection.device ? (
-        <small>已连接 · {connection.device}</small>
+        <small>
+          {tr("已连接 ·")} {connection.device}
+        </small>
       ) : (
         <>
-          <p>用 AI Assistant 的「电脑」页扫码，或使用手机浏览器配对。</p>
-          <img width="240" height="240" src={connection.qr} alt="配对二维码" />
           <p>
-            {connection.origin} · 配对有效期至{" "}
-            {new Date(connection.expires).toLocaleTimeString()}
+            {tr("用 AI Assistant 的「电脑」页扫码，或使用手机浏览器配对。")}
+          </p>
+          <img
+            width="240"
+            height="240"
+            src={connection.qr}
+            alt={tr("配对二维码")}
+          />
+          <p>
+            {connection.origin} {tr("· 配对有效期至")}{" "}
+            {new Date(connection.expires).toLocaleTimeString(locale)}
           </p>
           <small>SHA-256 · {connection.fingerprint}</small>
         </>
@@ -166,13 +176,15 @@ export function Remote() {
         <p role="alert">{connection.recoveryError}</p>
       )}
       {connection.deferred.length > 0 && (
-        <h3>待核对任务 · {connection.deferred.length}</h3>
+        <h3>
+          {tr("待核对任务 ·")} {connection.deferred.length}
+        </h3>
       )}
       {connection.deferred.map((job) => (
         <details key={job.taskId}>
           <summary className="prose-text">
-            {new Date(job.created).toLocaleString()} ·{" "}
-            {job.started ? "执行中断，可能已有改动" : "排队中断"} ·{" "}
+            {new Date(job.created).toLocaleString(locale)} ·{" "}
+            {job.started ? tr("执行中断，可能已有改动") : tr("排队中断")} ·{" "}
             {job.text.slice(0, 60)}
           </summary>
           <pre className="prose-text">{job.text}</pre>
@@ -189,21 +201,23 @@ export function Remote() {
                   "等待 Mac 确认",
                 ].includes(connection.status)
               }
-              title={connection.device ? "核对后重新执行" : "等待设备配对"}
+              title={
+                connection.device ? tr("核对后重新执行") : tr("等待设备配对")
+              }
               onClick={() => action("remoteRecover", { id: job.taskId })}
             >
               <Play />
-              重新执行
+              {tr("重新执行")}
             </button>
             <button
               disabled={busy}
-              title="丢弃恢复记录"
+              title={tr("丢弃恢复记录")}
               onClick={() =>
                 action("remoteRecover", { id: job.taskId, discard: true })
               }
             >
               <Trash2 />
-              丢弃记录
+              {tr("丢弃记录")}
             </button>
           </div>
         </details>
@@ -212,7 +226,9 @@ export function Remote() {
       {connection.github && <GitHub key={connection.origin} />}
       {connection.steps.length > 0 && (
         <details>
-          <summary>执行日志 · {connection.steps.length}</summary>
+          <summary>
+            {tr("执行日志 ·")} {connection.steps.length}
+          </summary>
           <pre className="prose-text">{connection.steps.join("\n")}</pre>
         </details>
       )}
@@ -228,7 +244,7 @@ export function Remote() {
               }
             >
               <Check />
-              允许本次写入
+              {tr("允许本次写入")}
             </button>
             <button
               onClick={() =>
@@ -236,7 +252,7 @@ export function Remote() {
               }
             >
               <X />
-              拒绝
+              {tr("拒绝")}
             </button>
           </div>
         </>
@@ -249,12 +265,14 @@ export function Remote() {
           onClick={() => action("remoteCancel", { id: connection.taskId })}
         >
           <Square />
-          取消任务
+          {tr("取消任务")}
         </button>
       )}
       <p className="prose-text">{connection.result}</p>
       {connection.changes.length > 0 && (
-        <small>已写入 · {connection.changes.join("、")}</small>
+        <small>
+          {tr("已写入 ·")} {connection.changes.join("、")}
+        </small>
       )}
       {connection.verification && (
         <pre className="prose-text">{connection.verification}</pre>
@@ -266,14 +284,16 @@ export function Remote() {
       ))}
       {connection.edits.length > 0 && (
         <details>
-          <summary>可撤销改动 · {connection.edits.length}</summary>
+          <summary>
+            {tr("可撤销改动 ·")} {connection.edits.length}
+          </summary>
           {connection.edits.map((edit, i) => (
             <div className="line" key={edit.id}>
               <p className="grow prose-text">
-                {edit.remove ? "移除新建" : "恢复原文"} · {edit.path}
+                {edit.remove ? tr("移除新建") : tr("恢复原文")} · {edit.path}
               </p>
               <button
-                title="查看撤销差异"
+                title={tr("查看撤销差异")}
                 disabled={
                   busy ||
                   [
@@ -294,7 +314,9 @@ export function Remote() {
         </details>
       )}
       {connection.queue.length > 0 && (
-        <h3>排队中 · {connection.queue.length}</h3>
+        <h3>
+          {tr("排队中 ·")} {connection.queue.length}
+        </h3>
       )}
       {connection.queue.map((job, index) => (
         <div className="line" key={job.taskId}>
@@ -303,7 +325,7 @@ export function Remote() {
           </p>
           <button
             disabled={busy}
-            title="取消排队"
+            title={tr("取消排队")}
             onClick={() => action("remoteCancel", { id: job.taskId })}
           >
             <X />
@@ -311,13 +333,15 @@ export function Remote() {
         </div>
       ))}
       {connection.recent.length > 0 && (
-        <h3>本次任务 · {connection.recent.length}</h3>
+        <h3>
+          {tr("本次任务 ·")} {connection.recent.length}
+        </h3>
       )}
       {connection.recent.map((job) => (
         <details key={job.taskId}>
           <summary className="prose-text">
-            {new Date(job.ended).toLocaleTimeString()} · {job.status} ·{" "}
-            {job.text.slice(0, 60)}
+            {new Date(job.ended).toLocaleTimeString(locale)} · {tr(job.status)}{" "}
+            · {job.text.slice(0, 60)}
           </summary>
           <pre className="prose-text">
             {[

@@ -15,11 +15,11 @@
 
 从预订邮件整理行程，在入账前核对银行流水，或用手机把编程任务交给已配对的 Mac。**Electron 桌面端**运行 DeepSeek DSH 智能体。**Flutter 客户端**可以独立管理日程和个人财务。
 
-**目前为测试版。** 应用界面以简体中文为主，顶部链接可切换 README 语言。
+**目前为测试版。** 桌面端和本机网页管理页默认使用英文。点击右上角的语言菜单，可切换到简体中文、日语或西班牙语。Flutter 移动端和部分系统提示仍以中文为主。
 
 [快速开始](#start) · [移动端指南](mobile/README.md) · [路线图与验收记录](docs/development-plan.md) · [Issues](https://github.com/Lumo-Suite/AI-Assistant/issues)
 
-![macOS 旅行页，展示东京行程、当地时区、住宿预算和出境准备清单](docs/travel.png)
+![macOS 旅行页，展示东京行程、当地时区、住宿预算和出境准备清单](docs/travel-zh-CN.png)
 
 ## 使用场景
 

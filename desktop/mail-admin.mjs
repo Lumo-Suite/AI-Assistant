@@ -16,6 +16,7 @@ const token = () => randomBytes(32).toString("base64url");
 const supported = Object.keys(providers);
 
 export async function openMailAdmin({
+  language,
   db,
   storage,
   emit,
@@ -65,7 +66,17 @@ export async function openMailAdmin({
     new URL("../dist/webmail.html", import.meta.url),
     "utf8",
   );
-  const files = new Map([["/", ["text/html", page]]]);
+  const titles = new Map([
+    ["en", "Mail accounts"],
+    ["zh-CN", "邮箱管理"],
+    ["ja", "メール管理"],
+    ["es", "Cuentas de correo"],
+  ]);
+  const lang = titles.has(language) ? language : "en";
+  const html = page
+    .replace('lang="en"', `lang="${lang}"`)
+    .replace("<title>AI Assistant", `<title>${titles.get(lang)} · AI Assistant`);
+  const files = new Map([["/", ["text/html", html]]]);
   for (const [, path, ext] of page.matchAll(
     /(?:src|href)="\.\/(assets\/[\w.-]+\.(js|css))"/g,
   )) {

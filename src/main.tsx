@@ -1,3 +1,4 @@
+import { tr, locale, LanguageSelect, useLanguage } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
@@ -87,6 +88,7 @@ function fileInfo(path: string) {
 }
 const friendly = (text: string) => text.replace(/^.*Error: /, "");
 function App() {
+  useLanguage();
   const [ticketInput, setTicketInput] = useState<{
     text: string;
     source: string;
@@ -175,7 +177,7 @@ function App() {
           warn("");
           inform("");
         }}
-        title="关闭"
+        title={tr("关闭")}
       >
         <X />
       </button>
@@ -201,7 +203,7 @@ function App() {
     .slice(0, 3);
   const reminder = paths.length ? null : parseReminder(text, +now);
   function saved(e: Entry) {
-    inform("已安排 " + dateText(e.time) + " · " + e.text.slice(0, 25));
+    inform(tr("已安排") + " " + dateText(e.time) + " · " + e.text.slice(0, 25));
     focusDay(e.time);
   }
   async function send(asChat = false) {
@@ -218,12 +220,12 @@ function App() {
       return;
     }
     if (!model) {
-      if (compact) warn("请先在主窗口添加模型");
+      if (compact) warn(tr("请先在主窗口添加模型"));
       else go("设置");
       return;
     }
     await call("send", {
-      text: text.trim() || "请分析附件",
+      text: text.trim() || tr("请分析附件"),
       id: page === "对话" ? chat?.id : undefined,
       attachments: paths.map(fileInfo),
     });
@@ -259,7 +261,7 @@ function App() {
       <textarea
         ref={input}
         rows={2}
-        placeholder={recording ? "正在听写…" : "有什么需要我帮忙的？"}
+        placeholder={recording ? tr("正在听写…") : tr("有什么需要我帮忙的？")}
         value={text}
         onChange={(e) => draft(e.target.value)}
         onPaste={async (e) => {
@@ -287,18 +289,20 @@ function App() {
           <strong>{dateText(reminder.time)}</strong>
           <span className="grow">
             {reminder.repeat === "daily"
-              ? "每天 · "
+              ? tr("每天 ·") + " "
               : reminder.repeat === "weekly"
-                ? "每周 · "
+                ? tr("每周 ·") + " "
                 : ""}
             {reminder.text}
           </span>
-          {model && <button onClick={() => send(true)}>发给模型</button>}
+          {model && (
+            <button onClick={() => send(true)}>{tr("发给模型")}</button>
+          )}
         </div>
       )}
       <div className="line">
         <button
-          title="添加附件"
+          title={tr("添加附件")}
           onClick={async () =>
             attach([...paths, ...(await call<string[]>("files"))])
           }
@@ -307,7 +311,7 @@ function App() {
         </button>
         {model ? (
           <select
-            title="切换模型"
+            title={tr("切换模型")}
             value={model.id}
             onChange={(e) => call("prefs", { modelId: e.target.value })}
           >
@@ -323,7 +327,7 @@ function App() {
         <span className="grow" />
         <button
           className={recording ? "record" : ""}
-          title={recording ? "结束听写" : "语音输入"}
+          title={recording ? tr("结束听写") : tr("语音输入")}
           onClick={() => call("voice")}
         >
           {recording ? <AudioLines /> : <Mic />}
@@ -331,12 +335,12 @@ function App() {
         {reminder ? (
           <button className="primary" onClick={() => send()}>
             <BellPlus />
-            创建提醒
+            {tr("创建提醒")}
           </button>
         ) : busy && page === "对话" ? (
           <button
             className="primary"
-            title="停止生成"
+            title={tr("停止生成")}
             onClick={() => call("cancel", busy)}
           >
             <Square />
@@ -345,7 +349,7 @@ function App() {
           <button
             className="primary"
             disabled={!text.trim() && !paths.length}
-            title="发送"
+            title={tr("发送")}
             onClick={() => send()}
           >
             <ArrowUp />
@@ -374,7 +378,7 @@ function App() {
       return;
     }
     if (state.chat.some((c) => c.id === value)) open(value);
-    else warn("原对话已删除");
+    else warn(tr("原对话已删除"));
   };
   function prepare(prompt: string) {
     draft(prompt);
@@ -390,7 +394,7 @@ function App() {
         onClick={() => go(name)}
       >
         <Icon />
-        {name}
+        {tr(name)}
       </button>
     );
   };
@@ -404,8 +408,8 @@ function App() {
         <nav>{(Object.keys(pages) as Page[]).slice(0, -1).map(nav)}</nav>
         <div className="history">
           <div className="line">
-            <small className="grow">最近对话</small>
-            <button title="新对话" onClick={() => open()}>
+            <small className="grow">{tr("最近对话")}</small>
+            <button title={tr("新对话")} onClick={() => open()}>
               <SquarePen />
             </button>
           </div>
@@ -414,7 +418,7 @@ function App() {
               <button className="grow" onClick={() => open(c.id)}>
                 {c.title}
               </button>
-              <button title="删除对话" onClick={() => remove(c.id)}>
+              <button title={tr("删除对话")} onClick={() => remove(c.id)}>
                 <Trash2 />
               </button>
             </div>
@@ -425,15 +429,16 @@ function App() {
       <main>
         <header className="line">
           <strong className="grow">
-            {page === "对话" ? chat?.title || "新对话" : page}
+            {page === "对话" ? chat?.title || tr("新对话") : tr(page)}
           </strong>
+          <LanguageSelect />
           {page === "对话" && (
-            <button title="停止朗读" onClick={() => call("speak", "")}>
+            <button title={tr("停止朗读")} onClick={() => call("speak", "")}>
               <Volume2 />
               <Square />
             </button>
           )}
-          <button title="新对话" onClick={() => open()}>
+          <button title={tr("新对话")} onClick={() => open()}>
             <SquarePen />
           </button>
         </header>
@@ -442,7 +447,7 @@ function App() {
             {page === "今日" && (
               <>
                 <div className="date">
-                  {now.toLocaleDateString("zh-CN", {
+                  {now.toLocaleDateString(locale, {
                     month: "long",
                     day: "numeric",
                     weekday: "long",
@@ -450,39 +455,50 @@ function App() {
                 </div>
                 <h1>
                   {hour < 6
-                    ? "夜深了"
+                    ? tr("夜深了")
                     : hour < 12
-                      ? "早上好"
+                      ? tr("早上好")
                       : hour < 18
-                        ? "下午好"
-                        : "晚上好"}
+                        ? tr("下午好")
+                        : tr("晚上好")}
                 </h1>
                 {composer}
                 {!text && (
                   <div className="line wrap shortcuts">
-                    <button onClick={() => prepare("明天下午三点提醒我")}>
+                    <button
+                      onClick={() =>
+                        prepare(
+                          tr("明天下午三点提醒我") +
+                            (locale === "zh-CN" ? "" : " "),
+                        )
+                      }
+                    >
                       <BellPlus />
-                      快速提醒
+                      {tr("快速提醒")}
                     </button>
                     <button
                       onClick={() =>
                         prepare(
-                          "请根据今天的日程和逾期事项，为我列出三件优先事项、时间冲突和可行的安排。只使用已有信息。",
+                          tr(
+                            "请根据今天的日程和逾期事项，为我列出三件优先事项、时间冲突和可行的安排。只使用已有信息。",
+                          ),
                         )
                       }
                     >
                       <CalendarClock />
-                      安排今天
+                      {tr("安排今天")}
                     </button>
                     <button
                       onClick={() =>
                         prepare(
-                          "请从以下会议内容提取决定和待办，每项标明负责人和截止日期，未提及的标为待确认。\n",
+                          tr(
+                            "请从以下会议内容提取决定和待办，每项标明负责人和截止日期，未提及的标为待确认。",
+                          ) + "\n",
                         )
                       }
                     >
                       <FileText />
-                      整理会议
+                      {tr("整理会议")}
                     </button>
                   </div>
                 )}
@@ -490,7 +506,9 @@ function App() {
                   <>
                     <div className="section line">
                       <Mail />
-                      <h2>邮件跟进 · {state.follow.length}</h2>
+                      <h2>
+                        {tr("邮件跟进 ·")} {state.follow.length}
+                      </h2>
                     </div>
                     {state.follow.map((item) => (
                       <div className="row" key={item.id}>
@@ -500,7 +518,7 @@ function App() {
                         >
                           {item.subject}
                           <small>
-                            {item.status} · {item.sender} ·{" "}
+                            {tr(item.status)} · {item.sender} ·{" "}
                             {dateText(item.updated)}
                           </small>
                         </button>
@@ -511,7 +529,7 @@ function App() {
                           )}
                         />
                         <button
-                          title="完成跟进"
+                          title={tr("完成跟进")}
                           onClick={() =>
                             call("follow", { source: item.source, status: "" })
                           }
@@ -524,32 +542,36 @@ function App() {
                 )}
                 {overdue.length > 0 && (
                   <>
-                    <h2 className="error">逾期未完成 · {overdue.length}</h2>
+                    <h2 className="error">
+                      {tr("逾期未完成 ·")} {overdue.length}
+                    </h2>
                     <Entries entries={overdue} open={source} />
                   </>
                 )}
                 <div className="section line">
                   <CalendarDays />
-                  <h2 className="grow">今日安排</h2>
+                  <h2 className="grow">{tr("今日安排")}</h2>
                   <Reminder onSaved={saved} />
                 </div>
                 <Entries entries={today} open={source} />
                 {upcoming.length > 0 && (
                   <>
-                    <h2>接下来</h2>
+                    <h2>{tr("接下来")}</h2>
                     <Entries entries={upcoming} open={source} />
                   </>
                 )}
                 {attention.length > 0 && (
                   <>
-                    <h2>需要处理 · {attention.length}</h2>
+                    <h2>
+                      {tr("需要处理 ·")} {attention.length}
+                    </h2>
                     <Tasks tasks={attention} open={open} />
                   </>
                 )}
                 <div className="section line">
                   <ListChecks />
-                  <h2 className="grow">最近任务</h2>
-                  <button title="全部任务" onClick={() => go("任务")}>
+                  <h2 className="grow">{tr("最近任务")}</h2>
+                  <button title={tr("全部任务")} onClick={() => go("任务")}>
                     <ChevronRight />
                   </button>
                 </div>
@@ -567,7 +589,7 @@ function App() {
                 {!chat && (
                   <div className="intro">
                     <Orbit />
-                    <h1>新对话</h1>
+                    <h1>{tr("新对话")}</h1>
                   </div>
                 )}
                 {chat?.messages.map((m, i) => (
@@ -579,16 +601,16 @@ function App() {
                     {m.role === "assistant" && (
                       <div className="line">
                         <button
-                          title="朗读"
+                          title={tr("朗读")}
                           onClick={() => call("speak", m.text)}
                         >
                           <Volume2 />
                         </button>
                         <button
-                          title="复制回复"
+                          title={tr("复制回复")}
                           onClick={async () => {
                             await navigator.clipboard.writeText(m.text);
-                            inform("已复制");
+                            inform(tr("已复制"));
                           }}
                         >
                           <Copy />
@@ -613,7 +635,7 @@ function App() {
                 {busy && (
                   <div className="message">
                     <small>
-                      {busy.status} · {busy.steps.at(-1)}
+                      {tr(busy.status)} · {busy.steps.at(-1)}
                     </small>
                     <Markdown>{streams[busy.sessionId] || ""}</Markdown>
                   </div>

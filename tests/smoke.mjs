@@ -63,6 +63,7 @@ let current;
 try {
   current = await launch();
   const { page } = current;
+  await page.getByLabel("Language", { exact: true }).selectOption("zh-CN");
   const composer = page.locator("textarea").first();
   await page.getByText("快速提醒", { exact: true }).click();
   assert.equal(await page.getByText("创建提醒", { exact: true }).count(), 0);

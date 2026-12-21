@@ -15,11 +15,11 @@
 
 Convierte un correo de reserva en un itinerario, revisa un extracto antes de registrar los gastos o envía una tarea de programación desde el móvil a tu Mac. La **aplicación de escritorio con Electron** ejecuta el agente DeepSeek DSH. El **cliente Flutter** permite gestionar tareas y finanzas de forma independiente.
 
-**Versión beta.** La interfaz, la guía móvil y el plan de desarrollo están principalmente en chino simplificado. Los enlaces de arriba cambian el idioma del README.
+**Versión beta.** La aplicación de escritorio y el panel web local se abren en inglés de forma predeterminada. El menú superior derecho permite elegir español, chino simplificado o japonés. La aplicación Flutter y algunos mensajes del sistema siguen en chino.
 
 [Inicio rápido](#start) · [Guía móvil](mobile/README.md) · [Plan y verificaciones](docs/development-plan.md) · [Issues](https://github.com/Lumo-Suite/AI-Assistant/issues)
 
-![Plan de viaje a Tokio en macOS con zona horaria, presupuesto de alojamiento y lista de preparativos](docs/travel.png)
+![Plan de viaje a Tokio en macOS con zona horaria, presupuesto de alojamiento y lista de preparativos](docs/travel-es.png)
 
 ## Casos de uso
 

@@ -83,6 +83,7 @@ test(
       };
     });
     await page.goto("http://inbox.invalid/index.html#main");
+    await page.getByLabel("Language", { exact: true }).selectOption("zh-CN");
     await page.locator("nav").getByText("邮件", { exact: true }).click();
     const fetchMail = page.getByRole("button", { name: "收取邮件" });
     const fast = page.locator(".mail-title").filter({ hasText: "fast one" });
