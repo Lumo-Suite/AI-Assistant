@@ -13,65 +13,222 @@
   <a href="runtime/"><img alt="DeepSeek DSH" src="https://img.shields.io/badge/runtime-DeepSeek%20DSH-405BC4"></a>
 </p>
 
-**Pide a tu Mac que corrija una prueba fallida desde el móvil.** Revisa los cambios antes de guardarlos, autoriza la ejecución en el Mac y consulta el resultado en el teléfono. El mismo asistente puede crear un itinerario a partir de un correo de reserva, detectar posibles cargos duplicados y calcular cuándo podrías quedarte sin saldo.
+**Empieza el día con un resumen, convierte actas en tareas, revisa código desde el móvil y concilia gastos al volver de viaje.** AI Assistant conecta tu correo, calendario, documentos, finanzas personales y herramientas de desarrollo.
 
-AI Assistant combina un **agente de escritorio** que prioriza el almacenamiento local y utiliza DeepSeek DSH con una **aplicación Flutter** independiente. Gestiona tus finanzas, correo y viajes desde el móvil. Vincúlalo a un Mac para programar a distancia y colaborar en GitHub.
+Gestiona tareas, correo, finanzas y asuntos familiares desde el móvil. Vincúlalo a un Mac con **DeepSeek DSH** para delegar tareas de programación, revisar cambios y consultar los resultados de las pruebas.
 
-[Inicio rápido](#start) · [Desarrollo remoto](#coding) · [Finanzas](#finance) · [Automatización](#automation) · [Viajes](#travel) · [Guía móvil](mobile/README.md) · [Incidencias](https://github.com/Lumo-Suite/AI-Assistant/issues)
+[Inicio rápido](#start) · [Catálogo de funciones](#features) · [Guía móvil](mobile/README.md) · [Incidencias](https://github.com/Lumo-Suite/AI-Assistant/issues)
 
-<a id="coding"></a>
+<a id="features"></a>
 
-## Programación remota con IA y GitHub Actions
+## 88 funciones en 11 áreas
 
-> «Añade una prueba de regresión para el caso en que se importe dos veces la misma transacción bancaria. Muéstrame los cambios antes de modificar los archivos».
-
-1. **Vincula un proyecto.** En «Trabajo remoto» del Mac, elige un repositorio de confianza y escanea el código QR con el móvil. También puedes crear un proyecto Node.js con pruebas de ejemplo.
-2. **Revisa el código.** Pon tareas en cola, inspecciona las diferencias y acepta o rechaza los cambios. Autoriza los comandos de prueba y compilación en el Mac y consulta registros y resultados desde el móvil.
-3. **Colabora en GitHub.** Con GitHub CLI puedes crear incidencias y ramas remotas, abrir borradores de pull requests desde ramas ya publicadas, enviar comentarios de revisión y seguir las ejecuciones de Actions. Cada escritura en GitHub requiere aprobación en el Mac.
-
-En equipos sin interfaz gráfica, usa el [servidor de proyectos Node.js](desktop/project-server.mjs) en una red local de confianza para editar, probar y compilar. La integración con GitHub funciona desde la aplicación para Mac.
-
-<a id="finance"></a>
-
-## Finanzas personales, OCR de recibos y previsión de saldo
-
-**¿Tendrás saldo para el próximo pago de la tarjeta?** La aplicación móvil calcula cómo cambiará tu saldo en **30 o 90 días** según los pagos de tarjetas y las renovaciones de suscripciones. Consulta el primer día en que podría faltar dinero y los cargos previstos.
-
-| Tarea | Funciones de la aplicación móvil |
+| Qué quiero hacer | Ver funciones |
 | --- | --- |
-| Importar extractos | Reconoce capturas de pagos en el dispositivo, importa CSV, Excel (.xlsx) y PDF con texto o recoge facturas por IMAP en segundo plano. |
-| Conciliar gastos | Compara posibles duplicados, vincula facturas PDF o XML a pagos registrados y sigue devoluciones y reembolsos. |
-| Planificar | Detecta subidas de precio en suscripciones, sigue tus metas de ahorro e inversiones y compara planes de amortización. |
-| Sincronizar dispositivos | Intercambia cambios cifrados por la red local. Revisa importes en conflicto y eliminaciones antes de aceptarlos. |
+| Leer adjuntos, ordenar archivos y rellenar formularios | [Agente de IA y control del equipo](#agent) |
+| Organizar el día, detectar conflictos y anticipar vencimientos | [Planificación y automatización](#automation) |
+| Pasar del correo a la reunión y dar seguimiento | [Correo, calendarios y reuniones](#mail) |
+| Pasar capturas, extractos y facturas al registro de gastos | [Gastos y conciliación](#finance) |
+| Entender el gasto y prever cuándo faltará saldo | [Presupuesto, patrimonio y liquidez](#money) |
+| Comparar precios, preparar viajes internacionales y controlar gastos | [Viajes y reservas](#travel) |
+| Buscar fuentes y seguir cambios y plazos | [Memoria, documentos y monitorización](#knowledge) |
+| Seguir pedidos, garantías, tareas familiares y contactos | [Compras, hogar y carrera](#life) |
+| Programar cuidados y comparar revisiones | [Salud y cuidados familiares](#health) |
+| Coordinar cambios, pruebas, compilaciones y publicación desde el móvil | [Programación remota con IA y GitHub](#coding) |
+| Gestionar modelos, correo, dispositivos y recuperación | [Administración web, sincronización y privacidad](#control) |
 
-**Prueba sin clave de API.** Importa el [CSV de ejemplo](mobile/examples/账单示例.csv), conserva uno de los dos almuerzos de 28,50 yuanes y confirma el gasto de metro y el ingreso. Las tres operaciones deberían aumentar el saldo en **68,50 yuanes**. [Prueba también con Excel, PDF y facturas](mobile/examples/).
+**Móvil** indica la aplicación Flutter para iOS y Android. **Mac vinculado** requiere una red de confianza y autorización en el Mac. Las funciones varían según el cliente. Los servicios externos pueden requerir cuenta, permisos o credenciales.
+
+<a id="agent"></a>
+
+### Agente de IA y control del equipo
+
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Chat** | Lee respuestas en tiempo real, cambia de modelo, retoma conversaciones o detén la generación. | Mac |
+| **Archivos e imágenes** | Arrastra adjuntos o pega capturas para analizarlas con un modelo de visión. | Mac |
+| **Voz y atajos** | Usa ⌘⇧Space para escribir y ⌘⇧M para dictar. Elige voz y velocidad de lectura. | Mac |
+| **Archivos** | Enumera, lee, crea, mueve, edita y elimina archivos en la carpeta elegida. | Mac |
+| **Navegador** | Abre páginas, lee contenido, pulsa elementos y rellena formularios en una sesión aislada de Chrome. | Mac |
+| **Aplicaciones Mac** | Consulta ventanas, escribe, haz clic y captura la pantalla con permiso del sistema. | Mac |
+| **Habilidades y MCP** | Importa habilidades locales, conecta servidores MCP mediante Streamable HTTP y activa cada herramienta por separado. | Mac |
+| **Chat desde el móvil** | Vincula solo el chat sin dar acceso al proyecto. Guarda la respuesta o divídela en tareas. | Mac vinculado |
+
+[Agente de IA](runtime/assistant.mjs) · [MCP](desktop/tools.mjs)
 
 <a id="automation"></a>
 
-## Correo, calendario y automatización de tareas
+### Planificación y automatización
 
-Consulta reuniones, mensajes importantes, próximos pagos y viajes en el resumen matinal. Las [reglas de automatización](mobile/lib/workflows.dart) del móvil incluyen **12 tipos de activadores**, como confirmaciones de vuelos, caducidad del pasaporte o errores de compilación. Revisa qué tareas creará cada regla antes de activarla.
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Tareas y avisos** | Añade tareas con fecha en lenguaje natural, revisa la semana y aplaza o completa pendientes. | Mac y móvil |
+| **Listas en bloque** | Pega texto o Markdown, comprueba fechas, omite duplicados, importa una selección y deshaz cambios. | Móvil |
+| **Tareas de IA programadas** | Ejecuta instrucciones una vez, a diario o cada semana. Consulta el historial, pausa o reintenta. | Mac |
+| **Resumen diario** | Revisa agenda y correo. En el móvil añade pagos, presupuestos, viajes y avance de proyectos. | Mac y móvil |
+| **Centro de avisos** | Revisa por origen, aplaza una hora, oculta por hoy o prepara una petición para el Mac. | Móvil |
+| **Tiempo y trayecto** | Consulta Open-Meteo, calcula la salida con margen y abre mapas. Hay tiempos de tráfico para algunas rutas de Hong Kong. | Móvil |
+| **Reglas** | Describe la regla en chino o elige una plantilla. Previsualiza, evita duplicados, añade tareas locales y revisa, reintenta o deshaz ejecuciones. | Móvil |
+| **12 activadores** | Gastos grandes, informes mensuales, facturas, correos de vuelos y hoteles, tarjetas, renovaciones, invitaciones, actas, entregas, compilaciones fallidas y caducidad del pasaporte. | Móvil |
 
-| Flujo de trabajo | Integraciones y acciones |
-| --- | --- |
-| Bandeja unificada | Conecta Gmail, Outlook o IMAP. Distingue quién debe responder, prepara borradores y fija plazos de seguimiento. |
-| Reuniones | Detecta conflictos en Google Calendar o Microsoft 365, extrae tareas y revisa las actas antes de compartirlas por webhook en Slack o Microsoft Teams. |
-| Base de conocimiento personal | Importa páginas compartidas de Notion en el móvil. Busca documentos de Office en el Mac y elige cuáles puede citar el agente. |
-| Seguimiento web | Usa palabras clave para seguir fuentes RSS, Atom y páginas estáticas. Lee los párrafos modificados y abre la fuente original. |
+La creación automática de tareas está desactivada inicialmente. Al activarla se comprueba al abrir la aplicación y con la pantalla de inicio en primer plano. Se omite si el registro financiero está cifrado. [Reglas de automatización](mobile/lib/workflows.dart)
+
+<a id="mail"></a>
+
+### Correo, calendarios y reuniones
+
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Varias cuentas** | Conecta Gmail, Outlook, Microsoft 365 e IMAP personalizado. En Mac también puedes consultar Apple Mail. | Mac y móvil |
+| **Bandeja unificada** | Busca entre cuentas, filtra mensajes sin leer o destacados y controla respuestas pendientes. | Mac y móvil |
+| **Respuestas y resúmenes** | En Mac, extrae tareas y plazos y redacta con IA. En el móvil, edita plantillas locales y envía desde tu aplicación de correo. | Mac y móvil |
+| **Seguimiento** | Vincula un aviso al mensaje original, comprueba a quién le toca responder y cierra el seguimiento. | Mac |
+| **Correo en segundo plano** | Recoge nuevas facturas, actualiza resúmenes y reservas y reintenta las cuentas que fallen. | Móvil |
+| **Conflictos de calendario** | Consulta calendarios del sistema. En el móvil detecta solapamientos con acceso de lectura a Google Calendar y Microsoft 365. | Mac y móvil |
+| **Actas** | Extrae decisiones, responsables y plazos de notas o transcripciones autorizadas. Revisa las tareas antes de añadirlas. | Mac y móvil |
+| **Informes y difusión** | Genera y revisa informes. Comparte por el sistema o mediante webhooks de Slack, Teams, Feishu, DingTalk y WeCom. | Móvil |
+
+[↑ Volver al catálogo](#features) · [Inicio rápido](#start)
+
+<a id="finance"></a>
+
+### Gastos y conciliación
+
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Registro rápido** | Escribe en chino, por ejemplo «午餐 28 元», y revisa categoría, fecha y cuenta. | Móvil |
+| **OCR de pagos** | Reconoce una o varias operaciones por captura en el dispositivo o pega texto del extracto. | Móvil |
+| **Extractos bancarios** | Importa CSV o TSV en UTF-8, Excel (XLSX) y PDF con texto. Filtra, suma, confirma por lotes y deshaz. | Móvil |
+| **Facturas por correo** | Extrae operaciones de mensajes y adjuntos IMAP o selecciona correos con acceso de lectura a Gmail. Confirma antes de registrar. | Móvil |
+| **Duplicados** | Compara referencias, fechas, importes y comercios. Vincula registros a pagos existentes. | Móvil |
+| **Facturas electrónicas** | Extrae números y totales de PDF o XML, concilia entre meses y evita reutilizar facturas. | Móvil |
+| **Reembolsos** | Registra aprobaciones, cobros y deducciones por proyecto y exporta un CSV anual. | Móvil |
+| **Devoluciones** | Anota devoluciones parciales, confirma el cobro y ajusta el gasto del mes original. Puedes deshacerlo. | Móvil |
+
+**Prueba sin clave de API.** Importa el [CSV de ejemplo](mobile/examples/账单示例.csv), conserva uno de los dos almuerzos de 28,50 yuanes y confirma el gasto de metro y el ingreso. Las tres operaciones deberían aumentar el saldo en **68,50 yuanes**. [Prueba también con Excel, PDF y facturas](mobile/examples/).
+
+<a id="money"></a>
+
+### Presupuesto, patrimonio y liquidez
+
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Análisis de gastos** | Revisa seis meses de tendencias, presupuesto restante, límite diario, importes atípicos y posibles cargos duplicados. | Móvil |
+| **Patrimonio neto** | Registra efectivo, bancos, monederos, deudas y saldos pendientes de tarjetas. | Móvil |
+| **Transferencias** | Anota movimientos y comisiones, revisa saldos mensuales y deshaz registros de pagos. | Móvil |
+| **Tarjetas** | Controla periodos, vencimientos y saldos pendientes. Registra pagos parciales. | Móvil |
+| **Suscripciones** | Controla cuotas mensuales, trimestrales y anuales, subidas e inactividad según el uso anotado. Exporta vencimientos a ICS. | Móvil |
+| **Previsión a 30 o 90 días** | Compara activos con pagos de tarjetas y suscripciones para hallar el primer déficit. Excluye futuros ingresos y gastos diarios. | Móvil |
+| **Divisas y metas** | Sigue tus ahorros y lleva un registro separado en CNY, USD, HKD, JPY, EUR y GBP con tipos manuales. | Móvil |
+| **Inversiones y préstamos** | Calcula resultados con posiciones, costes y precios manuales. Simula amortizaciones anticipadas a tipo fijo. | Móvil |
+| **Presupuesto familiar** | Reparte gastos, recalcula devoluciones y comparte archivos cifrados con permisos de lectura, registro o gestión. | Móvil |
 
 <a id="travel"></a>
 
-## Planificación de viajes desde el correo
+### Viajes y reservas
 
-Extrae datos de vuelos y hoteles de correos de confirmación compatibles. Comprueba los horarios locales, organiza cada día según tu presupuesto y programa avisos antes de que venza la cancelación gratuita. Guarda en el móvil las normas oficiales de entrada y tránsito para consultarlas sin conexión.
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Trenes y vuelos** | Busca en 12306 o Ctrip, revisa confirmaciones, avisos y conflictos. Compra con el proveedor. | Mac |
+| **Correos de reserva** | Extrae datos estructurados de vuelos, trenes y hoteles de la bandeja o EML. Autoriza por remitente la incorporación automática. | Móvil |
+| **Itinerarios** | Gestiona vuelos, trenes, hoteles, traslados y alquileres con sus horarios, cambios y cancelaciones. Exporta ICS. Los cambios locales no modifican la reserva externa. | Móvil |
+| **Rutas y hoteles** | Planifica actividades, suma costes, busca en Booking.com y fija avisos de cancelación gratuita. | Mac |
+| **Reservas de hotel** | Con credenciales de Amadeus, busca y reconfirma tarifas que admitan reserva temporal antes de enviar la solicitud. | Móvil |
+| **Traslados** | Consulta, reserva o solicita cancelar traslados privados directos entre aeropuertos para una persona con Amadeus. | Móvil |
+| **Alquiler de coches** | Filtra Getaround en seis ciudades europeas por tipo, plazas y presupuesto. Sigue cambios y registra reservas externas. | Móvil |
+| **Vuelos y precios** | Vigila el panel del aeropuerto de Hong Kong y fija precios objetivo en euros para rutas compatibles de Ryanair. | Móvil |
+| **Preparativos** | Guarda listas, previsiones, notas y extractos bilingües de guías oficiales de entrada y tránsito sin conexión. | Móvil |
+| **Traducción en 8 idiomas** | Traduce texto, voz transcrita e imágenes con paquetes en dispositivos compatibles. Compara menús línea por línea. | Móvil |
+| **Presupuesto de viaje** | Compara transporte y noches de hotel según el grupo. Sigue gastos en varias divisas y reembolsos pendientes. | Móvil |
+
+Amadeus usa el entorno de pruebas de forma predeterminada. Las reservas reales pueden generar cargos. Comprueba precios, datos de viajeros y condiciones de cancelación.
 
 ![Plan de viaje a Tokio en macOS con zona horaria, presupuesto de alojamiento y lista de preparativos](docs/travel-es.png)
 
-## Agente de escritorio, automatización del navegador y MCP
+[↑ Volver al catálogo](#features) · [Inicio rápido](#start)
 
-El [agente de macOS](runtime/assistant.mjs) organiza archivos en la carpeta elegida, rellena formularios en una sesión aislada de Chrome, controla aplicaciones del Mac y ejecuta tareas programadas. Desde los [ajustes de herramientas](src/panels.tsx) puedes importar habilidades locales o conectar servidores **Model Context Protocol (MCP)**. Elige una API compatible con OpenAI Chat Completions. El panel web local permite gestionar modelos, cuentas de correo y sesiones remotas.
+<a id="knowledge"></a>
+
+### Memoria, documentos y monitorización
+
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Memoria a largo plazo** | Guarda, busca, edita y elimina preferencias, hechos y proyectos. Revisa contradicciones en Mac. | Mac y móvil |
+| **Búsqueda documental** | Importa Word, Excel, PowerPoint, PDF con texto y texto plano. Controla las citas y localiza fragmentos en Mac. | Mac y móvil |
+| **Web y Notion** | Guarda copias locales de páginas HTTPS y páginas compartidas de Notion. | Móvil |
+| **Exportación** | Exporta el texto de un registro a DOCX, XLSX, PPTX o PDF. | Móvil |
+| **Seguimiento de fuentes** | Sigue RSS, Atom y páginas estáticas por palabras clave. Consulta cambios, fechas y enlaces originales. | Móvil |
+| **Documentos privados** | Cifra identificaciones, pólizas y contratos. Recibe avisos de vencimiento sin hacer consultable el contenido. | Móvil |
+
+<a id="life"></a>
+
+### Compras, hogar y carrera
+
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Comparación de precios** | Agrupa productos equivalentes y sigue cambios en páginas públicas con ofertas estructuradas. | Móvil |
+| **Pedidos y paquetes** | Registra números de seguimiento y estados recibidos por correo. Guarda justificantes y fechas de entrega. | Móvil |
+| **Devoluciones y garantías** | Calcula plazos según compra, entrega y condiciones de la tienda. Programa avisos. | Móvil |
+| **Vivienda y vehículo** | Registra alquiler, suministros, internet, seguros, inspecciones, mantenimiento, aparcamiento y recarga. Comprueba recibos. | Móvil |
+| **Familia y mascotas** | Asigna tareas y cuidados con etiquetas locales por miembro. Recuerda cumpleaños y aniversarios. | Móvil |
+| **Proyectos** | Divide planes en tareas, genera informes de avance y detecta retrasos o plazos concentrados. | Móvil |
+| **Clientes** | Registra por oportunidad la etapa, la última conversación y el próximo paso. | Móvil |
+| **Empleo** | Importa ofertas públicas de Greenhouse y compara palabras clave con tu CV en local. Identifica lagunas y programa contactos. | Móvil |
+
+[↑ Volver al catálogo](#features) · [Inicio rápido](#start)
+
+<a id="health"></a>
+
+### Salud y cuidados familiares
+
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Tendencias** | Consulta siete días de pasos, sueño y peso con acceso de lectura a Apple Salud o Health Connect. | Móvil |
+| **Actividad y nutrición** | Distribuye ejercicio semanal, registra comidas y programa avisos para beber agua, descansar y dormir. | Móvil |
+| **Medicación y citas** | Programa avisos periódicos por persona y a distintas horas. Registra la hora real incluso después. | Móvil |
+| **Analíticas** | Extrae valores e intervalos de imágenes, PDF con texto o TXT. Comprueba el original y compara resultados en las mismas unidades. | Móvil |
+| **Historial familiar** | Consulta visitas y costes anuales, configura contraseñas por persona y comparte resúmenes cifrados con consentimiento. | Móvil |
+
+Los registros de salud son para seguimiento personal. Contrasta los valores con el informe original y consulta a un profesional sanitario.
+
+<a id="coding"></a>
+
+### Programación remota con IA y GitHub
+
+> «Añade una prueba de regresión para el caso en que se importe dos veces la misma transacción bancaria. Muéstrame los cambios antes de modificar los archivos».
+
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Vinculación** | Escanea el QR en una red de confianza y cambia de equipo, proyecto o borrador. También puedes conectar al Mac desde el navegador móvil. | Mac vinculado |
+| **Nuevo proyecto** | Crea un ejemplo Node.js con pruebas, scripts de compilación y repositorio Git local. | Mac |
+| **Cambios de código** | Solicita cambios en el proyecto elegido, revisa diferencias línea a línea y acepta o rechaza escrituras. | Mac vinculado |
+| **Cola** | Añade hasta 10 tareas en espera por proyecto, consulta registros, cancela pendientes y reintenta fallos. | Mac vinculado |
+| **Pruebas y compilación** | Con aprobación del equipo, ejecuta pruebas y comprueba artefactos y hashes de Node.js, APK Android, iOS sin firmar y macOS. | Mac vinculado |
+| **Recuperación** | Revisa y revierte hasta 20 escrituras recientes durante la sesión. Tras reiniciar, vuelve a vincular para revisar, reintentar o descartar tareas. | Mac |
+| **Tablas web a CSV** | Elige una página estática pública y el número de tabla, revisa el resultado y autoriza guardar el CSV. | Mac vinculado |
+| **Colaboración en GitHub** | Crea incidencias, ramas remotas, borradores de PR y comentarios con GitHub CLI sobre cambios publicados. Autoriza cada escritura en el Mac. | Mac vinculado |
+| **GitHub Actions** | Consulta las últimas 20 ejecuciones y sigue hasta 8 a la vez con avisos de finalización en Mac si están permitidos. | Mac vinculado |
+| **GitHub Pages** | Configura el flujo y comprueba URL, visibilidad, rama y commit. Autoriza la publicación y sigue la ejecución. | Mac vinculado |
+| **Servidor sin interfaz** | Vincula un servidor Node.js en la red local. Autoriza la vinculación, pruebas y compilaciones desde el terminal. | Servidor |
+
+[Servidor de proyectos](desktop/project-server.mjs) · [Flujo de publicación](desktop/assistant-pages.yml)
+
+<a id="control"></a>
+
+### Administración web, sincronización y privacidad
+
+| Función | Qué puede hacer el asistente | Dónde |
+| --- | --- | --- |
+| **Modelos** | Conecta DeepSeek o una API compatible con OpenAI Chat Completions, prueba la conexión, configura visión y cambia de modelo predeterminado. | Mac y web |
+| **Panel local** | Añade cuentas, renueva permisos, elimina conexiones, consulta tareas, cancela pendientes y detén el acceso remoto en una sesión temporal. | Mac y web |
+| **Protección del registro** | Establece una contraseña independiente, exporta copias cifradas y revisa conflictos antes de combinar o restaurar. | Móvil |
+| **Sincronización** | Verifica huellas y sincroniza en ambos sentidos por LAN o mediante archivos cifrados. Revisa conflictos, eliminaciones y registros vinculados. | Móvil |
+| **Registro financiero en segundo plano** | Combina operaciones independientes con un equipo en espera en la red cuando el sistema lo permita. Los registros con contraseña requieren sincronización manual. | Móvil |
+| **Historial** | Conserva las 7 últimas versiones de la agenda y del registro financiero. Previsualiza antes de restaurar y consulta el historial de recuperación. | Móvil |
 
 **Idiomas de la versión beta.** La aplicación de escritorio y el panel web local se abren en inglés. Puedes elegir español, chino simplificado o japonés en el menú superior derecho. La aplicación Flutter y algunos mensajes del sistema siguen principalmente en chino.
+
+[↑ Volver al catálogo](#features) · [Inicio rápido](#start)
 
 <a id="start"></a>
 

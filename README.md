@@ -13,65 +13,222 @@
   <a href="runtime/"><img alt="DeepSeek DSH" src="https://img.shields.io/badge/runtime-DeepSeek%20DSH-405BC4"></a>
 </p>
 
-**From your phone, ask your Mac to fix a failing test.** Review the proposed changes before writing files, approve the test run on your Mac and follow the result on your phone. The same assistant can turn a flight confirmation into an itinerary, flag a possible duplicate charge and pinpoint the first day your balance could fall short.
+**Start with a morning briefing, turn meeting notes into tasks, review code from your phone and reconcile receipts after a trip.** AI Assistant connects your inbox, calendar, documents, personal finances and developer tools.
 
-AI Assistant combines a **local-first AI agent** powered by DeepSeek DSH with a standalone **Flutter app**. Use the phone on its own for personal finance, email and travel. Pair it with a Mac for remote coding and GitHub workflows.
+The **Flutter app** handles daily planning, email and household finances on its own. Pair it with the **local-first AI agent** on your Mac, powered by DeepSeek DSH, to delegate coding tasks, review changes and check builds from your phone.
 
-[Quick start](#start) · [Remote coding](#coding) · [Personal finance](#finance) · [Automation](#automation) · [Travel](#travel) · [Mobile guide](mobile/README.md) · [Issues](https://github.com/Lumo-Suite/AI-Assistant/issues)
+[Quick start](#start) · [Feature directory](#features) · [Mobile guide](mobile/README.md) · [Issues](https://github.com/Lumo-Suite/AI-Assistant/issues)
 
-<a id="coding"></a>
+<a id="features"></a>
 
-## Remote AI coding and GitHub Actions
+## 88 capabilities across 11 areas
 
-> “Add a regression test for importing the same bank transaction twice. Show me the proposed changes before writing any files.”
-
-1. **Pair one project.** Open **Remote work** on your Mac and scan the QR code on your phone. Start with a trusted repository or create a Node.js project with sample tests.
-2. **Review the work.** Queue tasks, inspect proposed edits and approve or reject writes. Confirm test and build commands on the Mac, then check logs and results from your phone.
-3. **Collaborate on GitHub.** With GitHub CLI connected, create issues and remote branches, open draft pull requests from pushed branches, comment on diffs and monitor Actions runs. Each GitHub write requires approval on the Mac.
-
-For a machine without the desktop UI, run the [standalone Node.js project server](desktop/project-server.mjs) on a trusted LAN for edits, tests and builds. GitHub integration runs through the Mac app.
-
-<a id="finance"></a>
-
-## Personal finance, payment screenshot OCR and cash flow forecasts
-
-**Will you have enough to cover your next card payment?** The mobile app projects your balance over **30 or 90 days** using credit card payments and subscription renewals. Inspect the first projected shortfall and the charges behind it.
-
-| Task | What the mobile app does |
+| What I want to do | Explore features |
 | --- | --- |
-| Import statements | Read payment screenshots on device, import CSV, Excel (.xlsx) and text-based PDFs, or collect bills from IMAP mailboxes in the background. |
-| Reconcile expenses | Compare possible duplicates, link a PDF or XML invoice to an existing payment and track refunds and reimbursements. |
-| Plan ahead | Spot subscription price increases, track savings goals and investment positions, and compare loan repayment schedules. |
-| Sync devices | Exchange encrypted ledger updates over a local network. Review conflicting amounts and deletions before accepting them. |
+| Read attachments, organize files and fill in forms | [AI agent and computer use](#agent) |
+| Plan the day, catch conflicts and track deadlines | [Daily planning and workflow automation](#automation) |
+| Turn messages into replies, meetings and follow-up tasks | [Email, calendars and meetings](#mail) |
+| Turn screenshots, statements and invoices into a ledger | [Expense tracking and reconciliation](#finance) |
+| See where money goes and when funds may run short | [Budgets, assets and cash flow](#money) |
+| Compare fares, plan trips abroad and track expenses | [Travel planning and reservations](#travel) |
+| Find sources, follow changes and remember deadlines | [Personal memory, knowledge base and monitoring](#knowledge) |
+| Track deliveries, warranties, shared tasks and professional contacts | [Shopping, household and career](#life) |
+| Schedule care and compare past checkups | [Health tracking and family care](#health) |
+| Drive edits, tests, builds and site publishing from your phone | [Remote AI coding and GitHub](#coding) |
+| Manage models, mail, paired devices and recovery | [Web admin, sync and privacy](#control) |
 
-**Try it without a model key.** Import the [sample CSV](mobile/examples/账单示例.csv), keep one of the two ¥28.50 lunches and confirm the subway fare and income. The three transactions should add **¥68.50** to your balance. [Try an Excel workbook, PDF statement or invoice](mobile/examples/).
+**Mobile** means the Flutter app for iOS and Android. **Paired Mac** requires a trusted network and approval on the Mac. Feature sets vary by client. External services may require an account, permissions or credentials.
+
+<a id="agent"></a>
+
+### AI agent and computer use
+
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **AI chat** | Stream replies, switch models, resume conversations and stop generation. | Mac |
+| **Files and images** | Drop files or paste a screenshot for a vision model to analyze. | Mac |
+| **Voice and shortcuts** | Open quick entry with ⌘⇧Space, dictate with ⌘⇧M and choose a voice and playback speed. | Mac |
+| **File management** | List, read, create, move, edit or delete files inside a folder you select. | Mac |
+| **Browser automation** | Open pages, read content, click elements and fill forms in an isolated Chrome session. | Mac |
+| **Mac apps** | Inspect windows, type, click and capture screenshots with system permission. | Mac |
+| **Skills and MCP** | Import local skills, connect Model Context Protocol servers over Streamable HTTP and enable tools individually. | Mac |
+| **Chat from your phone** | Pair in chat-only mode without granting project access. Save an answer or split it into tasks. | Paired Mac |
+
+[AI agent](runtime/assistant.mjs) · [MCP](desktop/tools.mjs)
 
 <a id="automation"></a>
 
-## Email, calendar and workflow automation
+### Daily planning and workflow automation
 
-Start the day with a briefing on meetings, important mail, upcoming payments and travel. The mobile [rules engine](mobile/lib/workflows.dart) has **12 triggers**, including flight confirmations, expiring passports and failed builds. Preview the tasks a rule would create before enabling it.
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Tasks and reminders** | Add dated tasks in natural language, review the week, reschedule, complete or defer overdue items. | Mac, mobile |
+| **Bulk task entry** | Paste text or Markdown, preview dates, skip duplicates, import selected tasks and undo. | Mobile |
+| **Scheduled AI tasks** | Run a prompt once, daily or weekly. Inspect task history, pause or retry. | Mac |
+| **Daily briefing** | Review your agenda and mail. On mobile, add payments, budgets, trips and project progress. | Mac, mobile |
+| **Notification center** | Review items by source, snooze for an hour, dismiss for today or draft a request for your Mac. | Mobile |
+| **Weather and commute** | Check Open-Meteo, plan departure from travel time and buffer, and open maps. Check travel times on selected Hong Kong routes. | Mobile |
+| **Rule builder** | Describe rules in Chinese or choose a template. Preview, deduplicate and add local tasks automatically. Inspect runs, retry or undo. | Mobile |
+| **12 automation triggers** | Large expenses, monthly reports, invoice matching, flight or hotel emails, card payments, renewals, meeting invitations, minutes, deliveries, failed builds and passport expiry. | Mobile |
 
-| Workflow | Connected tools and actions |
-| --- | --- |
-| Unified inbox | Connect Gmail, Outlook or custom IMAP. Track who owes a reply, draft a response and set a follow-up deadline. |
-| Meetings | Check conflicts in Google Calendar or Microsoft 365, extract action items and review notes before sharing via Slack or Microsoft Teams webhooks. |
-| Personal knowledge base | Import shared Notion pages on mobile. Search local Office documents on Mac and choose which documents the agent can cite. |
-| Web monitoring | Follow RSS, Atom and static web pages by keyword. Read changed passages and open the original source. |
+Automatic task creation is off by default. Once enabled, checks run at launch and on the active home screen. They skip encrypted ledgers. [Automation rules](mobile/lib/workflows.dart)
+
+<a id="mail"></a>
+
+### Email, calendars and meetings
+
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Multiple accounts** | Connect Gmail, Outlook, Microsoft 365 and custom IMAP accounts. Access Apple Mail on Mac. | Mac, mobile |
+| **Unified inbox** | Search across accounts, filter unread or starred mail and see which replies are outstanding. | Mac, mobile |
+| **Replies and summaries** | On Mac, extract tasks and deadlines and draft a reply with AI. On mobile, edit a local template and send via your mail app. | Mac, mobile |
+| **Follow-up deadlines** | Link a reminder to the source email, track whose turn it is to reply and close the follow-up. | Mac |
+| **Background mail sync** | Fetch new bills incrementally, refresh inbox previews and reservations and retry failed accounts. | Mobile |
+| **Calendar conflicts** | Read system calendars. Mobile also checks overlaps with read-only Google Calendar and Microsoft 365 access. | Mac, mobile |
+| **Meeting minutes** | Turn notes or transcripts recorded with permission into decisions, owners and deadlines. Review tasks before adding them. | Mac, mobile |
+| **Reports and sharing** | Generate reports, preview them and share via the system menu or webhooks for Slack, Teams, Feishu, DingTalk and WeCom. | Mobile |
+
+[↑ Back to features](#features) · [Quick start](#start)
+
+<a id="finance"></a>
+
+### Expense tracking and reconciliation
+
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Quick entry** | Enter a phrase like “午餐 28 元” to prefill a transaction. Review category, date and account. | Mobile |
+| **Payment OCR** | Read single payments or multiple transactions from screenshots on device, or paste statement text. | Mobile |
+| **Bank statements** | Import UTF-8 CSV, TSV, Excel (XLSX) and text PDFs. Filter, total, confirm batches and undo. | Mobile |
+| **Email bills** | Extract transactions from IMAP messages and attachments or select mail via read-only Gmail access. Review before posting. | Mobile |
+| **Duplicate detection** | Compare references, dates, amounts and merchants. Link records to existing payments. | Mobile |
+| **E-invoices** | Read invoice IDs and totals from PDF or XML. Match across months and flag reused invoices. | Mobile |
+| **Reimbursements** | Track approvals, repayments and deduction records manually by project. Export an annual CSV. | Mobile |
+| **Refunds** | Track partial refunds, confirm receipt and adjust the original month’s spending. Undo if needed. | Mobile |
+
+**Try it without a model key.** Import the [sample CSV](mobile/examples/账单示例.csv), keep one of the two ¥28.50 lunches and confirm the subway fare and income. The three transactions should add **¥68.50** to your balance. [Try an Excel workbook, PDF statement or invoice](mobile/examples/).
+
+<a id="money"></a>
+
+### Budgets, assets and cash flow
+
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Spending analysis** | Review six months of trends, remaining budget, daily allowance, outliers and possible duplicate charges. | Mobile |
+| **Net worth** | Track cash, bank and wallet balances, liabilities and unpaid card bills to calculate net worth. | Mobile |
+| **Account transfers** | Record transfers and fees, inspect monthly balances and undo recorded payments. | Mobile |
+| **Credit cards** | Track statements, due dates and outstanding amounts. Record partial payments. | Mobile |
+| **Subscriptions** | Monitor monthly, quarterly and annual fees, price rises and inactivity based on logged usage. Export due dates as ICS. | Mobile |
+| **Cash flow forecast** | Compare 30 or 90 days of card payments and renewals with recorded assets. Find the first shortfall, excluding future income and everyday spending. | Mobile |
+| **Currencies and goals** | Track savings and keep a separate CNY, USD, HKD, JPY, EUR and GBP ledger with manual exchange rates. | Mobile |
+| **Investments and loans** | Use entered holdings, cost and quotes to estimate gains. Compare fixed-rate loan schedules with early repayment. | Mobile |
+| **Family budgeting** | Split shared costs by payer and recalculate after refunds. Share encrypted files with view, entry or budget permissions. | Mobile |
 
 <a id="travel"></a>
 
-## Travel planning from booking emails
+### Travel planning and reservations
 
-Extract flight and hotel details from supported confirmation emails. Check local times, plan each day against a budget and set a reminder before free cancellation ends. On mobile, save official entry and transit guidance for offline access.
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Rail and air tickets** | Open 12306 or Ctrip searches, check confirmations, departure alerts and conflicts. Buy with the provider. | Mac |
+| **Booking emails** | Extract structured flight, train and hotel reservations from inbox or EML. Opt in by sender to add eligible bookings automatically. | Mobile |
+| **Trip records** | Track flights, trains, hotels, transfers and rentals across time zones. Keep a history of changes and cancellations. Export ICS. Local edits leave provider bookings unchanged. | Mobile |
+| **Itineraries and hotels** | Plan daily activities, total hotel and activity costs, search Booking.com and set free cancellation reminders. | Mac |
+| **Hotel booking** | Search and recheck eligible hold rates with Amadeus credentials. Confirm before submitting a reservation. | Mobile |
+| **Airport transfers** | Quote, book or request cancellation for eligible single-passenger private airport transfers via Amadeus. | Mobile |
+| **Rental cars** | Filter Getaround listings in six European cities by class, seats and budget. Monitor changes and log external bookings. | Mobile |
+| **Flights and fare alerts** | Track Hong Kong airport board changes and target prices on supported Ryanair routes in euros. | Mobile |
+| **Travel kit** | Keep checklists, forecasts, notes and bilingual excerpts of official entry and transit guidance offline. | Mobile |
+| **Translation in 8 languages** | Translate text, speech transcripts and images on supported devices with language packs. Compare menu lines side by side. | Mobile |
+| **Trip budgets** | Compare transport and room costs by party size. Track actual spending across currencies and outstanding claims. | Mobile |
+
+Amadeus uses a test environment by default. Live submissions can incur charges. Verify prices, traveler details and cancellation terms first.
 
 ![The macOS travel planner with a sample Tokyo itinerary, local time zone, hotel budget and departure checklist](docs/travel-en.png)
 
-## Desktop AI agent, browser automation and MCP
+[↑ Back to features](#features) · [Quick start](#start)
 
-The [macOS agent](runtime/assistant.mjs) can organize files in a selected folder, fill forms in an isolated Chrome session, interact with Mac apps and run scheduled tasks. Add local skills or connect **Model Context Protocol (MCP)** servers through the [tool settings](src/panels.tsx). Choose a model endpoint compatible with OpenAI Chat Completions. The local web console manages models, mail accounts and remote sessions.
+<a id="knowledge"></a>
+
+### Personal memory, knowledge base and monitoring
+
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Long-term memory** | Save preferences, facts and projects. Search, edit and delete records. Resolve conflicting memories on Mac. | Mac, mobile |
+| **Document search** | Import Word, Excel, PowerPoint, text PDFs and plain text. Review content and grant citation access. Locate passages on Mac. | Mac, mobile |
+| **Web and Notion** | Import HTTPS pages and shared Notion pages as local snapshots. | Mobile |
+| **Office export** | Export record text as DOCX, XLSX, PPTX or PDF. | Mobile |
+| **Research alerts** | Track RSS, Atom and static web pages by keyword. Review changed passages, timestamps and source links. | Mobile |
+| **Private documents** | Encrypt IDs, policies and contracts. Keep expiry reminders while excluding document text from search. | Mobile |
+
+<a id="life"></a>
+
+### Shopping, household and career
+
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Price comparison** | Group equivalent products and follow price changes on supported public pages with structured offers. | Mobile |
+| **Orders and parcels** | Record tracking numbers and delivery updates from email. Attach receipts and log arrival dates. | Mobile |
+| **Returns and warranties** | Calculate deadlines from purchase or delivery dates and store terms. Set reminders. | Mobile |
+| **Home and vehicle** | Track rent, utilities, internet, insurance, inspections, servicing, parking and charging. Check payment receipts. | Mobile |
+| **Family and pets** | Assign chores and pet care using local member labels. Track birthdays and anniversaries. | Mobile |
+| **Project planning** | Split a plan into tasks, generate progress reports and flag overdue or clustered deadlines. | Mobile |
+| **Client follow-up** | Track each opportunity’s stage, latest conversation and next action. | Mobile |
+| **Job search** | Import public Greenhouse roles, match keywords to résumé lines locally, spot gaps and schedule follow-ups. | Mobile |
+
+[↑ Back to features](#features) · [Quick start](#start)
+
+<a id="health"></a>
+
+### Health tracking and family care
+
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Health trends** | Read seven days of steps, sleep and weight from Apple Health or Health Connect with permission. | Mobile |
+| **Exercise and nutrition** | Allocate weekly exercise across training days, log meals and schedule water, break and sleep reminders. | Mobile |
+| **Care reminders** | Schedule recurring medication and appointment reminders per person. Record actual completion times later if needed. | Mobile |
+| **Lab reports** | Extract results and reference ranges from images, text PDFs or TXT. Verify against originals and compare results in matching units. | Mobile |
+| **Family records** | Review visits and yearly medical costs, set member passwords and share encrypted summaries with consent. | Mobile |
+
+Health records are for personal tracking. Check readings against the original report and consult a healthcare professional.
+
+<a id="coding"></a>
+
+### Remote AI coding and GitHub
+
+> “Add a regression test for importing the same bank transaction twice. Show me the proposed changes before writing any files.”
+
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Pair computers** | Scan a QR code on a trusted network. Switch between paired machines, projects and drafts. A phone browser can also connect to the Mac. | Paired Mac |
+| **Project setup** | Create a Node.js starter with tests, build scripts and a local Git repository. | Mac |
+| **AI code changes** | Request changes in a selected project, review diffs line by line and accept or reject writes. | Paired Mac |
+| **Task queue** | Queue up to 10 more tasks per project, inspect logs, cancel pending work and retry failures. | Paired Mac |
+| **Tests and builds** | With host approval, run tests and verify Node.js, Android APK, unsigned iOS or macOS builds and artifact hashes. | Paired Mac |
+| **Undo and recovery** | Review and undo up to 20 recent project writes during a session. After restart, pair again to review, retry or discard interrupted jobs. | Mac |
+| **Web tables to CSV** | Choose a public static page and table number, preview the result and approve saving a CSV to the project. | Paired Mac |
+| **GitHub collaboration** | Use GitHub CLI to create issues, remote branches, draft PRs and review comments from pushed work. Approve each write on Mac. | Paired Mac |
+| **GitHub Actions** | See the latest 20 runs, monitor up to 8 simultaneously and receive completion alerts on Mac when allowed. | Paired Mac |
+| **GitHub Pages** | With the workflow configured, preview URL, visibility, branch and commit. Approve deployment and track the run. | Paired Mac |
+| **Headless project server** | Pair with a Node.js host on a private LAN. Approve pairing, tests and builds in the terminal. | Server |
+
+[Project server](desktop/project-server.mjs) · [Pages workflow](desktop/assistant-pages.yml)
+
+<a id="control"></a>
+
+### Web admin, sync and privacy
+
+| Feature | What the assistant can do | Where |
+| --- | --- | --- |
+| **Model settings** | Connect DeepSeek or an endpoint compatible with OpenAI Chat Completions, test it, configure vision and switch defaults. | Mac, web |
+| **Local web console** | Add mailboxes, renew access, remove connections, inspect jobs, cancel queued work and stop remote access in a short-lived session. | Mac, web |
+| **Ledger lock and backup** | Set a separate password, export encrypted backups and review conflicts before merging or restoring. | Mobile |
+| **Device sync** | Verify fingerprints and sync both ways over LAN or exchange encrypted files. Review conflicts, deletions and linked entries. | Mobile |
+| **Background ledger sync** | Merge independent entries with a listening LAN peer when the OS permits. Password-locked ledgers require manual sync. | Mobile |
+| **Version history** | Keep the latest 7 versions each of the agenda and ledger. Preview before restoring and inspect recovery history. | Mobile |
 
 **Beta · Languages.** The desktop app and web console default to English and also support Simplified Chinese, Japanese and Spanish. The Flutter app and some system messages are primarily in Chinese.
+
+[↑ Back to features](#features) · [Quick start](#start)
 
 <a id="start"></a>
 
