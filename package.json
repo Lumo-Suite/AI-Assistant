@@ -15,7 +15,8 @@
     "package:win": "pnpm build && electron-builder --win nsis --x64",
     "package:win:portable": "pnpm build && electron-builder --win portable --x64",
     "package:linux": "pnpm build && electron-builder --linux AppImage --x64",
-    "smoke": "node tests/smoke.mjs"
+    "smoke": "node tests/smoke.mjs",
+    "smoke:windows": "node tests/windows-smoke.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.2.0",
