@@ -41,6 +41,7 @@ dependencies:
   speech_to_text: ^7.3.0
   flutter_appauth: ^11.0.0
   health: 14.0.0
+  sqflite_common_ffi: ^2.4.8
 
 dev_dependencies:
   integration_test:

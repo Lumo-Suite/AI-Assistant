@@ -1,6 +1,6 @@
 <h1 align="center">AI Assistant</h1>
 
-<p align="center"><strong>开源个人 AI 助理，支持 macOS、iOS 和 Android</strong></p>
+<p align="center"><strong>开源个人 AI 助理，支持 macOS、Windows、iOS 和 Android</strong></p>
 
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong> · <a href="README_JA.md">日本語</a> · <a href="README_ES.md">Español</a></p>
 
@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-07785C"></a>
-  <a href="desktop/"><img alt="Electron" src="https://img.shields.io/badge/macOS-Electron-243447?logo=electron"></a>
+  <a href="desktop/"><img alt="Electron" src="https://img.shields.io/badge/macOS%20%2B%20Windows-Electron-243447?logo=electron"></a>
   <a href="mobile/"><img alt="Flutter" src="https://img.shields.io/badge/iOS%20%2B%20Android-Flutter-175EA8?logo=flutter"></a>
   <a href="runtime/"><img alt="DeepSeek DSH" src="https://img.shields.io/badge/runtime-DeepSeek%20DSH-405BC4"></a>
 </p>
@@ -37,7 +37,7 @@
 | 用手机推进代码修改、测试、构建和网站发布 | [远程 AI 编程与 GitHub](#coding) |
 | 管理模型、邮箱、配对设备和历史版本 | [网页管理、同步与数据保护](#control) |
 
-**手机**指 iOS 和 Android 的 Flutter 客户端。**配对 Mac** 需要可信网络和 Mac 授权。各端功能可能有差异，第三方服务需要相应账户、权限或凭据。
+**手机**指 iOS 和 Android 的 Flutter 客户端。**桌面端**指 macOS 和 Windows 的 Electron 客户端。**配对桌面端**需要可信网络和主机授权。各端功能可能有差异，第三方服务需要相应账户、权限或凭据。
 
 <a id="agent"></a>
 
@@ -45,14 +45,14 @@
 
 | 功能 | 助理能帮你做什么 | 使用端 |
 | --- | --- | --- |
-| **多轮对话** | 流式查看回答，切换模型，继续历史对话，随时停止生成。 | Mac |
-| **文件与图片** | 拖入附件、粘贴截图，让支持图片输入的模型分析内容。 | Mac |
-| **语音与快捷键** | 用 ⌘⇧Space 快速输入，⌘⇧M 听写，选择朗读声音和语速。 | Mac |
-| **文件整理** | 在指定目录里列出、读取、创建、移动、改写或删除文件。 | Mac |
-| **浏览器自动化** | 在独立 Chrome 会话里打开网页、读取内容、点击元素和填表。 | Mac |
-| **Mac 应用操作** | 经系统授权后查看窗口、输入文字、点击和截屏。 | Mac |
-| **技能与 MCP** | 导入本地技能，连接支持 Streamable HTTP 的 MCP 服务，逐项开关工具。 | Mac |
-| **手机问答** | 只配对个人问答，无需开放项目。将回答保存为清单或拆成待办。 | 配对 Mac |
+| **多轮对话** | 流式查看回答，切换模型，继续历史对话，随时停止生成。 | macOS、Windows |
+| **文件与图片** | 拖入附件、粘贴截图，让支持图片输入的模型分析内容。 | macOS、Windows |
+| **语音与快捷键** | 用 ⌘⇧Space 快速输入，⌘⇧M 听写，选择朗读声音和语速。 | macOS、Windows |
+| **文件整理** | 在指定目录里列出、读取、创建、移动、改写或删除文件。 | macOS、Windows |
+| **浏览器自动化** | 在独立 Chrome 会话里打开网页、读取内容、点击元素和填表。 | macOS、Windows |
+| **桌面应用操作** | 经系统授权后查看窗口、输入文字、点击和截屏。 | macOS、Windows |
+| **技能与 MCP** | 导入本地技能，连接支持 Streamable HTTP 的 MCP 服务，逐项开关工具。 | macOS、Windows |
+| **手机问答** | 只配对个人问答，无需开放项目。将回答保存为清单或拆成待办。 | 配对 macOS、Windows |
 
 [AI 智能体](runtime/assistant.mjs) · [MCP](desktop/tools.mjs)
 
@@ -254,20 +254,34 @@ flutter run
 
 在手机的「财务」页打开右上角的导入菜单，从设备文件选择器中选择[示例 CSV](mobile/examples/账单示例.csv)。
 
-### 桌面助理 · macOS
+### 桌面助理 · macOS 和 Windows
 
-使用 Node.js 24.2 或以上版本、pnpm 10.28.2 和带 Swift 的 Xcode 命令行工具。构建过程会编译原生 macOS 辅助程序。
+使用 Node.js 24.2 或以上版本和 pnpm 10.28.2。macOS 使用带 Swift 的 Xcode 命令行工具编译原生辅助程序。Windows 使用 PowerShell 适配层实现语音、听写、截屏、窗口控制和 Outlook 日历。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm start
 ```
 
+在对应平台生成发布包：
+
+```sh
+pnpm run package              # macOS DMG
+pnpm run package:win          # Windows x64 NSIS 安装包
+pnpm run package:win:portable # Windows x64 便携 EXE
+```
+
 1. 打开「设置 → 模型服务 → 添加模型」。
 2. 填写服务地址、模型名称和服务商要求的 API 密钥。默认示例为 `https://api.deepseek.com` 和 `deepseek-chat`，客户端会追加 `/chat/completions`。
-3. 选择「设置 → 本机网页管理 → 打开本机管理页」，管理邮箱、模型和远程会话。浏览器通过这台 Mac 上的短时会话访问。
+3. 选择「设置 → 本机网页管理 → 打开本机管理页」，管理邮箱、模型和远程会话。浏览器通过这台桌面电脑上的短时会话访问。
 
 **试试第一个智能体任务。** 在对话框输入「列出目录里的文件，按项目分组，给我一份整理方案，先不要移动文件」，按提示选择示例文件夹。你可以查看[工具清单](desktop/tools.mjs)，也可以在「技能」中逐项关闭工具。
+
+## Windows 支持
+
+Windows 桌面端是正式支持的 Electron 客户端，支持 DSH/本地模型会话、文件和图片分析、PowerShell 语音与听写、截图、窗口查看、键盘鼠标控制、系统托盘、开机启动、全局快捷键、通知、Outlook 日历、手机 Flutter 配对、AI 编程、测试、构建和 GitHub 工作流。可生成 NSIS 安装包和便携 EXE，并从 GitHub Releases 检查更新。
+
+平台差异会明确展示。Apple Mail 和 Apple Calendar 自动化仍是 macOS 专属。Outlook 日历需要桌面版 Outlook 配置文件。Flutter Windows 使用本地 SQLite 和 Windows 通知，健康数据集成和移动端后台邮件调度仍受各操作系统能力限制。
 
 ## 数据与权限
 
@@ -277,7 +291,7 @@ pnpm start
 
 ## 开发与测试
 
-[桌面服务](desktop/) · [React 界面](src/) · [DSH 运行时](runtime/) · [Flutter 应用](mobile/lib/) · [测试](tests/)。在 macOS 安装桌面依赖后，从仓库根目录执行以下检查。
+[桌面服务](desktop/) · [React 界面](src/) · [DSH 运行时](runtime/) · [Flutter 应用](mobile/lib/) · [测试](tests/)。安装桌面依赖后，从仓库根目录执行以下检查。Windows 构建请在 Windows 上运行，或使用 Windows GitHub Actions。
 
 ```sh
 pnpm test

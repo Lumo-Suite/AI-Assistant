@@ -43,6 +43,7 @@ class DailyAlert {
       [
         TargetPlatform.android,
         TargetPlatform.iOS,
+        TargetPlatform.windows,
       ].contains(defaultTargetPlatform);
   static Future<void>? _ready;
 
@@ -64,6 +65,11 @@ class DailyAlert {
           requestAlertPermission: false,
           requestBadgePermission: false,
           requestSoundPermission: false,
+        ),
+        windows: WindowsInitializationSettings(
+          appName: 'AI Assistant',
+          appUserModelId: 'LumoSuite.AIAssistant',
+          guid: 'd0f7e74c-4c10-4df9-8ff6-5a2b36e9db61',
         ),
       ),
       onDidReceiveNotificationResponse: (event) {
@@ -92,7 +98,10 @@ class DailyAlert {
         .resolvePlatformSpecificImplementation<
           IOSFlutterLocalNotificationsPlugin
         >();
-    if (ios == null) return false;
+    if (ios == null) {
+      // Windows notifications do not require a runtime permission prompt.
+      return defaultTargetPlatform == TargetPlatform.windows;
+    }
     if (request) {
       return await ios.requestPermissions(
             alert: true,
@@ -155,6 +164,7 @@ class DailyAlert {
           priority: Priority.high,
         ),
         iOS: DarwinNotificationDetails(),
+        windows: WindowsNotificationDetails(),
       ),
     );
   }
@@ -241,6 +251,7 @@ class DailyAlert {
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails('daily_brief', '每日简报'),
         iOS: DarwinNotificationDetails(),
+        windows: WindowsNotificationDetails(),
       ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       matchDateTimeComponents: DateTimeComponents.time,

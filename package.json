@@ -7,11 +7,14 @@
   "type": "module",
   "packageManager": "pnpm@10.28.2",
   "scripts": {
-    "build": "tsc --noEmit && vite build && swiftc -O native/Assistant.swift -o dist/assistant-native",
+    "build": "tsc --noEmit && vite build && node scripts/build-native.mjs",
     "start": "pnpm build && electron .",
     "test": "node --test tests/*.test.mjs",
     "test:admin": "node --test tests/check-imap-admin.mjs tests/check-mail-admin.mjs tests/check-inbox.mjs",
     "package": "pnpm build && electron-builder --mac dmg --arm64",
+    "package:win": "pnpm build && electron-builder --win nsis --x64",
+    "package:win:portable": "pnpm build && electron-builder --win portable --x64",
+    "package:linux": "pnpm build && electron-builder --linux AppImage --x64",
     "smoke": "node tests/smoke.mjs"
   },
   "dependencies": {
@@ -52,6 +55,7 @@
     "@js-temporal/polyfill": "^0.5.1",
     "@modelcontextprotocol/sdk": "^1.22.0",
     "diff": "^9.0.0",
+    "electron-updater": "^6.8.11",
     "imapflow": "^2.12.4",
     "mailparser": "^3.15.5",
     "nodemailer": "^10.6.7",
@@ -107,6 +111,39 @@
         "NSSpeechRecognitionUsageDescription": "将语音转成可编辑的文字",
         "NSAppleEventsUsageDescription": "执行经你确认的应用操作"
       }
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "AI-Assistant-Setup-${version}-${arch}.${ext}",
+      "requestedExecutionLevel": "asInvoker",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AI Assistant"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Lumo-Suite",
+      "repo": "AI-Assistant",
+      "releaseType": "release"
     }
   }
 }

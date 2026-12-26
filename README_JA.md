@@ -1,6 +1,6 @@
 <h1 align="center">AI Assistant</h1>
 
-<p align="center"><strong>macOS・iOS・Android で使えるオープンソースのパーソナル AI エージェント</strong></p>
+<p align="center"><strong>macOS・Windows・iOS・Android で使えるオープンソースのパーソナル AI エージェント</strong></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <strong>日本語</strong> · <a href="README_ES.md">Español</a></p>
 
@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-07785C"></a>
-  <a href="desktop/"><img alt="Electron" src="https://img.shields.io/badge/macOS-Electron-243447?logo=electron"></a>
+  <a href="desktop/"><img alt="Electron" src="https://img.shields.io/badge/macOS%20%2B%20Windows-Electron-243447?logo=electron"></a>
   <a href="mobile/"><img alt="Flutter" src="https://img.shields.io/badge/iOS%20%2B%20Android-Flutter-175EA8?logo=flutter"></a>
   <a href="runtime/"><img alt="DeepSeek DSH" src="https://img.shields.io/badge/runtime-DeepSeek%20DSH-405BC4"></a>
 </p>
@@ -37,7 +37,7 @@
 | スマホから修正、テスト、ビルド、サイト公開を進めたい | [リモート AI 開発と GitHub](#coding) |
 | モデル、メール、接続先、復元を管理したい | [管理画面・同期・プライバシー](#control) |
 
-**スマホ**は iOS・Android 向け Flutter アプリです。**Mac と接続**する機能には、信頼できるネットワークと Mac での承認が必要です。機能は端末によって異なります。外部サービスにはアカウント、権限、認証情報が必要な場合があります。
+**スマホ**は iOS・Android 向け Flutter アプリです。**デスクトップ**は macOS・Windows 向け Electron アプリです。**デスクトップとの接続**には、信頼できるネットワークとホストでの承認が必要です。機能は端末によって異なります。外部サービスにはアカウント、権限、認証情報が必要な場合があります。
 
 <a id="agent"></a>
 
@@ -45,14 +45,14 @@
 
 | 機能 | できること | 利用環境 |
 | --- | --- | --- |
-| **チャット** | 回答を逐次表示し、モデルの切り替え、会話の再開、生成の停止ができます。 | Mac |
-| **ファイルと画像** | 添付ファイルをドラッグし、スクリーンショットを貼り付けて画像対応モデルで解析できます。 | Mac |
-| **音声とショートカット** | ⌘⇧Space で入力、⌘⇧M で音声入力。読み上げの声と速度も選べます。 | Mac |
-| **ファイル管理** | 指定フォルダー内の一覧表示、読み取り、作成、移動、編集、削除ができます。 | Mac |
-| **ブラウザ自動化** | 独立した Chrome セッションでページを開き、内容の取得、クリック、フォーム入力ができます。 | Mac |
-| **Mac アプリ** | システムの許可を得てウインドウの確認、文字入力、クリック、画面撮影ができます。 | Mac |
-| **スキルと MCP** | ローカルスキルを追加し、Streamable HTTP で MCP に接続。ツールごとに有効化できます。 | Mac |
-| **スマホで質問** | プロジェクト権限を与えずに会話専用で接続し、回答を保存したりタスクに分割したりできます。 | Mac と接続 |
+| **チャット** | 回答を逐次表示し、モデルの切り替え、会話の再開、生成の停止ができます。 | macOS・Windows |
+| **ファイルと画像** | 添付ファイルをドラッグし、スクリーンショットを貼り付けて画像対応モデルで解析できます。 | macOS・Windows |
+| **音声とショートカット** | ⌘⇧Space で入力、⌘⇧M で音声入力。読み上げの声と速度も選べます。 | macOS・Windows |
+| **ファイル管理** | 指定フォルダー内の一覧表示、読み取り、作成、移動、編集、削除ができます。 | macOS・Windows |
+| **ブラウザ自動化** | 独立した Chrome セッションでページを開き、内容の取得、クリック、フォーム入力ができます。 | macOS・Windows |
+| **デスクトップアプリ** | システムの許可を得てウインドウの確認、文字入力、クリック、画面撮影ができます。 | macOS・Windows |
+| **スキルと MCP** | ローカルスキルを追加し、Streamable HTTP で MCP に接続。ツールごとに有効化できます。 | macOS・Windows |
+| **スマホで質問** | プロジェクト権限を与えずに会話専用で接続し、回答を保存したりタスクに分割したりできます。 | 接続した macOS・Windows |
 
 [AI エージェント](runtime/assistant.mjs) · [MCP](desktop/tools.mjs)
 
@@ -254,20 +254,34 @@ flutter run
 
 スマートフォンの「财务」画面右上のインポートメニューから、端末に保存した[サンプル CSV](mobile/examples/账单示例.csv) を選びます。
 
-### デスクトップ版 · macOS
+### デスクトップ版 · macOS と Windows
 
-Node.js 24.2 以降、pnpm 10.28.2、Swift を含む Xcode Command Line Tools が必要です。ビルド時に macOS 用のヘルパーもコンパイルします。
+Node.js 24.2 以降と pnpm 10.28.2 が必要です。macOS では Xcode Command Line Tools の Swift ヘルパーを使い、Windows では PowerShell アダプターで音声、スクリーンショット、ウインドウ操作、Outlook の予定表を実行します。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm start
 ```
 
+各プラットフォームの成果物を作成できます。
+
+```sh
+pnpm run package              # macOS DMG
+pnpm run package:win          # Windows x64 NSIS インストーラー
+pnpm run package:win:portable # Windows x64 ポータブル EXE
+```
+
 1. 「設定 → モデルサービス → モデルを追加」を開きます。
 2. ベース URL、モデル名、必要に応じて API キーを入力します。初期値は `https://api.deepseek.com` と `deepseek-chat` です。末尾に `/chat/completions` が自動で追加されます。
-3. 「設定 → ローカル管理画面 → 管理画面を開く」からメール、モデル、リモート接続を管理します。この Mac のブラウザで短時間だけ有効なセッションを使います。
+3. 「設定 → ローカル管理画面 → 管理画面を開く」からメール、モデル、リモート接続を管理します。このデスクトップのブラウザで短時間だけ有効なセッションを使います。
 
 **最初のタスク。** 「フォルダー内のファイルをプロジェクト別に一覧にし、整理方法を提案してください。ファイルは変更しないでください」と入力し、案内に従ってサンプルのフォルダーを選びます。[ツール一覧](desktop/tools.mjs)を確認し、「スキル」で個別に無効にできます。
+
+## Windows 対応
+
+Windows デスクトップ版は正式対応の Electron クライアントです。DSH・ローカルモデル、ファイルと画像の解析、PowerShell 音声入力、画面撮影、ウインドウ確認、キーボードとマウス操作、トレイ、スタートアップ、グローバルショートカット、通知、Outlook の予定表、Flutter アプリとの接続、AI コーディング、テスト、ビルド、GitHub ワークフローに対応します。NSIS インストーラーとポータブル EXE を作成でき、GitHub Releases から更新を確認します。
+
+Apple Mail と Apple Calendar の自動化は macOS 専用です。Outlook の予定表にはデスクトップ版 Outlook のプロファイルが必要です。Flutter Windows はローカル SQLite と Windows 通知を使います。ヘルスケア連携とモバイルのバックグラウンドメール処理は各 OS の対応範囲に従います。
 
 ## データと権限
 
@@ -277,7 +291,7 @@ pnpm start
 
 ## 開発とテスト
 
-[デスクトップ](desktop/) · [React UI](src/) · [DSH](runtime/) · [Flutter](mobile/lib/) · [テスト](tests/)。macOS でデスクトップ版の依存関係をインストールし、ルートから実行します。
+[デスクトップ](desktop/) · [React UI](src/) · [DSH](runtime/) · [Flutter](mobile/lib/) · [テスト](tests/)。デスクトップ版の依存関係をインストールし、ルートから実行します。Windows のビルドは Windows または GitHub Actions で実行します。
 
 ```sh
 pnpm test

@@ -1,6 +1,6 @@
 <h1 align="center">AI Assistant</h1>
 
-<p align="center"><strong>Open-source personal AI assistant for macOS, iOS and Android</strong></p>
+<p align="center"><strong>Open-source personal AI assistant for macOS, Windows, iOS and Android</strong></p>
 
 <p align="center"><strong>English</strong> · <a href="README_CN.md">简体中文</a> · <a href="README_JA.md">日本語</a> · <a href="README_ES.md">Español</a></p>
 
@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-07785C"></a>
-  <a href="desktop/"><img alt="Electron" src="https://img.shields.io/badge/macOS-Electron-243447?logo=electron"></a>
+  <a href="desktop/"><img alt="Electron" src="https://img.shields.io/badge/macOS%20%2B%20Windows-Electron-243447?logo=electron"></a>
   <a href="mobile/"><img alt="Flutter" src="https://img.shields.io/badge/iOS%20%2B%20Android-Flutter-175EA8?logo=flutter"></a>
   <a href="runtime/"><img alt="DeepSeek DSH" src="https://img.shields.io/badge/runtime-DeepSeek%20DSH-405BC4"></a>
 </p>
@@ -37,7 +37,7 @@ The **Flutter app** handles daily planning, email and household finances on its 
 | Drive edits, tests, builds and site publishing from your phone | [Remote AI coding and GitHub](#coding) |
 | Manage models, mail, paired devices and recovery | [Web admin, sync and privacy](#control) |
 
-**Mobile** means the Flutter app for iOS and Android. **Paired Mac** requires a trusted network and approval on the Mac. Feature sets vary by client. External services may require an account, permissions or credentials.
+**Mobile** means the Flutter app for iOS and Android. **Desktop** means the Electron app for macOS and Windows. **Paired desktop** requires a trusted network and approval on the host. Feature sets vary by client. External services may require an account, permissions or credentials.
 
 <a id="agent"></a>
 
@@ -45,14 +45,14 @@ The **Flutter app** handles daily planning, email and household finances on its 
 
 | Feature | What the assistant can do | Where |
 | --- | --- | --- |
-| **AI chat** | Stream replies, switch models, resume conversations and stop generation. | Mac |
-| **Files and images** | Drop files or paste a screenshot for a vision model to analyze. | Mac |
-| **Voice and shortcuts** | Open quick entry with ⌘⇧Space, dictate with ⌘⇧M and choose a voice and playback speed. | Mac |
-| **File management** | List, read, create, move, edit or delete files inside a folder you select. | Mac |
-| **Browser automation** | Open pages, read content, click elements and fill forms in an isolated Chrome session. | Mac |
-| **Mac apps** | Inspect windows, type, click and capture screenshots with system permission. | Mac |
-| **Skills and MCP** | Import local skills, connect Model Context Protocol servers over Streamable HTTP and enable tools individually. | Mac |
-| **Chat from your phone** | Pair in chat-only mode without granting project access. Save an answer or split it into tasks. | Paired Mac |
+| **AI chat** | Stream replies, switch models, resume conversations and stop generation. | macOS, Windows |
+| **Files and images** | Drop files or paste a screenshot for a vision model to analyze. | macOS, Windows |
+| **Voice and shortcuts** | Open quick entry with ⌘⇧Space, dictate with ⌘⇧M and choose a voice and playback speed. | macOS, Windows |
+| **File management** | List, read, create, move, edit or delete files inside a folder you select. | macOS, Windows |
+| **Browser automation** | Open pages, read content, click elements and fill forms in an isolated Chrome session. | macOS, Windows |
+| **Desktop apps** | Inspect windows, type, click and capture screenshots with system permission. | macOS, Windows |
+| **Skills and MCP** | Import local skills, connect Model Context Protocol servers over Streamable HTTP and enable tools individually. | macOS, Windows |
+| **Chat from your phone** | Pair in chat-only mode without granting project access. Save an answer or split it into tasks. | Paired macOS / Windows |
 
 [AI agent](runtime/assistant.mjs) · [MCP](desktop/tools.mjs)
 
@@ -254,20 +254,34 @@ flutter run
 
 Open **Finance (财务)** on the phone and use the import menu in the top right. Start with the [sample CSV](mobile/examples/账单示例.csv) in your device’s file picker.
 
-### Desktop agent · macOS
+### Desktop agent · macOS and Windows
 
-Use Node.js 24.2 or newer, pnpm 10.28.2 and Xcode Command Line Tools with Swift. The desktop build includes a native macOS helper.
+Use Node.js 24.2 or newer and pnpm 10.28.2. macOS builds the Swift helper with Xcode Command Line Tools. Windows uses the native PowerShell adapter for speech, screenshots, window control and Outlook calendar access.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm start
 ```
 
+Create release artifacts with the platform-specific commands below. Run the Windows commands on Windows or let the Windows GitHub Actions workflow build the signed-by-your-organization-ready installer.
+
+```sh
+pnpm run package              # macOS DMG
+pnpm run package:win          # Windows x64 NSIS installer
+pnpm run package:win:portable # Windows x64 portable EXE
+```
+
 1. Open **Settings → Model services → Add model**.
 2. Enter the provider's base URL, model ID and API key if required. The default example is `https://api.deepseek.com` with `deepseek-chat`. The client appends `/chat/completions`.
-3. Under **Settings → Local web console**, choose **Open local console** to manage mail accounts, models and remote sessions. The browser uses a short-lived session on this Mac.
+3. Under **Settings → Local web console**, choose **Open local console** to manage mail accounts, models and remote sessions. The browser uses a short-lived session on this desktop.
 
 **First agent task.** Choose a folder of sample files when prompted. Try “List the files in this folder, group them by project and suggest a folder structure. Leave the files untouched.” You can inspect the [available tools](desktop/tools.mjs) and disable individual tools under **Skills**.
+
+## Windows support
+
+The Windows desktop client is a first-class Electron build. It supports DSH/local-model sessions, file and image analysis, PowerShell speech and dictation, screenshots, window inspection, keyboard and mouse control, system tray, startup launch, global shortcuts, notifications, Outlook calendar access, remote pairing from the Flutter app, AI coding, tests, builds and GitHub workflows. The installer supports NSIS and portable EXE outputs and the app checks GitHub Releases for updates.
+
+Windows-specific boundaries are explicit. Apple Mail and Apple Calendar automation remain macOS-only. Outlook calendar access requires the Outlook desktop profile. Flutter Windows uses the local SQLite database and Windows notifications, while mobile-only health integrations and mobile background mail scheduling remain limited to their supported operating systems.
 
 ## Data and permissions
 
@@ -277,7 +291,7 @@ pnpm start
 
 ## Development
 
-[Desktop services](desktop/) · [React UI](src/) · [DSH runtime](runtime/) · [Flutter app](mobile/lib/) · [Tests](tests/). Run these checks from the root on macOS after installing the desktop dependencies.
+[Desktop services](desktop/) · [React UI](src/) · [DSH runtime](runtime/) · [Flutter app](mobile/lib/) · [Tests](tests/). Run these checks from the repository root after installing the desktop dependencies. On Windows, use PowerShell or the Windows GitHub Actions workflow for the Windows build.
 
 ```sh
 pnpm test

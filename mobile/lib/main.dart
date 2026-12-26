@@ -26,9 +26,12 @@ import 'desk.dart';
 import 'batch.dart';
 import 'remote.dart';
 import 'planner.dart';
+import 'database_bootstrap_stub.dart'
+    if (dart.library.io) 'database_bootstrap_io.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  initializeWindowsDatabase();
   LucideIcons.forceCompileTimeTreeShaking();
   if (supportsLibrary) {
     personalPreferences = PersonalStorage.new;

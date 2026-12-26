@@ -28,6 +28,7 @@ bool get supportsLibrary =>
       TargetPlatform.android,
       TargetPlatform.iOS,
       TargetPlatform.macOS,
+      TargetPlatform.windows,
     ].contains(defaultTargetPlatform);
 
 class LibraryPage extends StatefulWidget {

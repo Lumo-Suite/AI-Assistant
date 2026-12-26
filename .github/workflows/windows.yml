@@ -1,0 +1,43 @@
+name: Windows desktop and Flutter
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build Electron renderer and platform adapter
+        run: pnpm build
+      - name: Run desktop tests
+        run: pnpm test
+      - name: Check localized documentation
+        run: node tests/check-languages.mjs
+      - name: Package Windows installer
+        run: pnpm exec electron-builder --win nsis --x64 --publish never
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.1"
+          channel: stable
+          cache: true
+      - name: Analyze Flutter Windows client
+        working-directory: mobile
+        run: |
+          flutter pub get
+          flutter analyze
+      - name: Build Flutter Windows client
+        working-directory: mobile
+        run: flutter build windows --release

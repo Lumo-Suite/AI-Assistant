@@ -16,13 +16,10 @@ import {
   relative,
   isAbsolute,
 } from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { chromium } from "playwright-core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { readDocument } from "./store.mjs";
-const exec = promisify(execFile);
 
 export const toolCatalog = {
   remember:
@@ -33,7 +30,7 @@ export const toolCatalog = {
   files:
     'Operate relative to the user-selected directory. {op:"list"|"read"|"write"|"move"|"mkdir"|"delete",path,text?,to?}. Describe organization plan before changing files.',
   web: 'Isolated browser. {op:"open"|"read"|"click"|"fill",url?,selector?,text?}. Use CSS selectors. Open first.',
-  mac: 'Control a running macOS app. {bundle,op:"open"|"windows"|"new"|"type"|"click"|"screenshot",text?,x?,y?}. Apple Notes is com.apple.Notes. new sends Cmd+N. Screenshot is saved locally.',
+  mac: 'Control a running desktop app. {bundle,op:"open"|"windows"|"new"|"type"|"click"|"screenshot",text?,x?,y?}. On macOS bundle is an application ID. On Windows it can be an executable path or application name. Screenshot is saved locally.',
   mcp: "Use enabled MCP service. {server,tool?,args?}. Omit tool to list.",
 };
 export async function confined(root, path, create = false) {
@@ -64,9 +61,10 @@ export function taskTools({
   signal,
   approve,
   selectFolder,
-  native,
   capture,
   home,
+  computer,
+  platform = process.platform,
 }) {
   let root, browser, page;
   const allowed = new Set();
@@ -182,11 +180,18 @@ export function taskTools({
     };
   }
   async function mac({ bundle, op, text, x, y }) {
-    if (!/^[a-zA-Z0-9]+[.][\w.-]+$/.test(bundle)) throw Error("应用标识无效");
-    await requireAccess("应用 " + bundle, "允许在本次任务中打开和查看该应用");
+    if (
+      typeof bundle !== "string" ||
+      !bundle.trim() ||
+      /[\u0000-\u001f]/.test(bundle)
+    )
+      throw Error("应用标识无效");
+    await requireAccess(
+      "应用 " + bundle,
+      `允许在 ${platform} 上打开和查看该应用`,
+    );
     if (op === "open") {
-      await exec("/usr/bin/open", ["-b", bundle], { signal });
-      return "已请求打开";
+      return computer({ bundle, op, text, x, y });
     }
     if (op !== "windows")
       await requireAccess(
@@ -197,9 +202,7 @@ export function taskTools({
     if (op === "screenshot") return capture(bundle, home);
     if (!["windows", "click", "type", "new"].includes(op))
       throw Error("操作不支持");
-    const args =
-      op === "type" ? [text] : op === "click" ? [String(x), String(y)] : [];
-    return (await exec(native, [op, bundle, ...args], { signal })).stdout;
+    return computer({ bundle, op, text, x, y });
   }
   async function mcp({ server, tool, args }) {
     const service = store

@@ -1,6 +1,6 @@
 <h1 align="center">AI Assistant</h1>
 
-<p align="center"><strong>Agente personal de IA de código abierto para macOS, iOS y Android</strong></p>
+<p align="center"><strong>Agente personal de IA de código abierto para macOS, Windows, iOS y Android</strong></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="README_JA.md">日本語</a> · <strong>Español</strong></p>
 
@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-07785C"></a>
-  <a href="desktop/"><img alt="Electron" src="https://img.shields.io/badge/macOS-Electron-243447?logo=electron"></a>
+  <a href="desktop/"><img alt="Electron" src="https://img.shields.io/badge/macOS%20%2B%20Windows-Electron-243447?logo=electron"></a>
   <a href="mobile/"><img alt="Flutter" src="https://img.shields.io/badge/iOS%20%2B%20Android-Flutter-175EA8?logo=flutter"></a>
   <a href="runtime/"><img alt="DeepSeek DSH" src="https://img.shields.io/badge/runtime-DeepSeek%20DSH-405BC4"></a>
 </p>
@@ -37,7 +37,7 @@ Gestiona tareas, correo, finanzas y asuntos familiares desde el móvil. Vincúla
 | Coordinar cambios, pruebas, compilaciones y publicación desde el móvil | [Programación remota con IA y GitHub](#coding) |
 | Gestionar modelos, correo, dispositivos y recuperación | [Administración web, sincronización y privacidad](#control) |
 
-**Móvil** indica la aplicación Flutter para iOS y Android. **Mac vinculado** requiere una red de confianza y autorización en el Mac. Las funciones varían según el cliente. Los servicios externos pueden requerir cuenta, permisos o credenciales.
+**Móvil** indica la aplicación Flutter para iOS y Android. **Escritorio** indica la aplicación Electron para macOS y Windows. **Escritorio vinculado** requiere una red de confianza y autorización en el equipo anfitrión. Las funciones varían según el cliente. Los servicios externos pueden requerir cuenta, permisos o credenciales.
 
 <a id="agent"></a>
 
@@ -45,14 +45,14 @@ Gestiona tareas, correo, finanzas y asuntos familiares desde el móvil. Vincúla
 
 | Función | Qué puede hacer el asistente | Dónde |
 | --- | --- | --- |
-| **Chat** | Lee respuestas en tiempo real, cambia de modelo, retoma conversaciones o detén la generación. | Mac |
-| **Archivos e imágenes** | Arrastra adjuntos o pega capturas para analizarlas con un modelo de visión. | Mac |
-| **Voz y atajos** | Usa ⌘⇧Space para escribir y ⌘⇧M para dictar. Elige voz y velocidad de lectura. | Mac |
-| **Archivos** | Enumera, lee, crea, mueve, edita y elimina archivos en la carpeta elegida. | Mac |
-| **Navegador** | Abre páginas, lee contenido, pulsa elementos y rellena formularios en una sesión aislada de Chrome. | Mac |
-| **Aplicaciones Mac** | Consulta ventanas, escribe, haz clic y captura la pantalla con permiso del sistema. | Mac |
-| **Habilidades y MCP** | Importa habilidades locales, conecta servidores MCP mediante Streamable HTTP y activa cada herramienta por separado. | Mac |
-| **Chat desde el móvil** | Vincula solo el chat sin dar acceso al proyecto. Guarda la respuesta o divídela en tareas. | Mac vinculado |
+| **Chat** | Lee respuestas en tiempo real, cambia de modelo, retoma conversaciones o detén la generación. | macOS, Windows |
+| **Archivos e imágenes** | Arrastra adjuntos o pega capturas para analizarlas con un modelo de visión. | macOS, Windows |
+| **Voz y atajos** | Usa ⌘⇧Space para escribir y ⌘⇧M para dictar. Elige voz y velocidad de lectura. | macOS, Windows |
+| **Archivos** | Enumera, lee, crea, mueve, edita y elimina archivos en la carpeta elegida. | macOS, Windows |
+| **Navegador** | Abre páginas, lee contenido, pulsa elementos y rellena formularios en una sesión aislada de Chrome. | macOS, Windows |
+| **Aplicaciones de escritorio** | Consulta ventanas, escribe, haz clic y captura la pantalla con permiso del sistema. | macOS, Windows |
+| **Habilidades y MCP** | Importa habilidades locales, conecta servidores MCP mediante Streamable HTTP y activa cada herramienta por separado. | macOS, Windows |
+| **Chat desde el móvil** | Vincula solo el chat sin dar acceso al proyecto. Guarda la respuesta o divídela en tareas. | macOS / Windows vinculado |
 
 [Agente de IA](runtime/assistant.mjs) · [MCP](desktop/tools.mjs)
 
@@ -254,20 +254,34 @@ flutter run
 
 En Finanzas (财务), abre el menú de importación de la esquina superior derecha y elige el [CSV de ejemplo](mobile/examples/账单示例.csv) en el selector de archivos del móvil.
 
-### Agente de escritorio · macOS
+### Agente de escritorio · macOS y Windows
 
-Necesitas Node.js 24.2 o posterior, pnpm 10.28.2 y las herramientas de línea de comandos de Xcode con Swift para compilar el componente nativo de macOS.
+Necesitas Node.js 24.2 o posterior y pnpm 10.28.2. macOS compila el componente Swift con Xcode Command Line Tools. Windows usa el adaptador nativo de PowerShell para voz, dictado, capturas, ventanas y calendario de Outlook.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm start
 ```
 
+Genera artefactos para cada plataforma:
+
+```sh
+pnpm run package              # DMG de macOS
+pnpm run package:win          # instalador NSIS x64 de Windows
+pnpm run package:win:portable # EXE portátil x64 de Windows
+```
+
 1. Abre **Ajustes → Servicios de modelos → Añadir modelo**.
 2. Introduce la URL base, el identificador del modelo y la clave de API si el proveedor la exige. El ejemplo usa `https://api.deepseek.com` y `deepseek-chat`. La aplicación añade `/chat/completions`.
-3. En **Ajustes → Panel web local**, elige **Abrir panel local** para gestionar cuentas de correo, modelos y sesiones remotas. El navegador utiliza una sesión temporal en este Mac.
+3. En **Ajustes → Panel web local**, elige **Abrir panel local** para gestionar cuentas de correo, modelos y sesiones remotas. El navegador utiliza una sesión temporal en este equipo de escritorio.
 
 **Primera tarea del agente.** Prueba con «Enumera los archivos de esta carpeta, agrúpalos por proyecto y propón una estructura sin modificar nada». Elige una carpeta de ejemplo cuando se te solicite. Consulta las [herramientas disponibles](desktop/tools.mjs) y desactiva las que no necesites en «Habilidades».
+
+## Compatibilidad con Windows
+
+El cliente de escritorio para Windows es una aplicación Electron con soporte oficial. Incluye sesiones DSH/modelos locales, análisis de archivos e imágenes, voz y dictado con PowerShell, capturas, ventanas, teclado y ratón, bandeja del sistema, inicio automático, atajos globales, notificaciones, calendario de Outlook, conexión desde Flutter, programación con IA, pruebas, compilaciones y flujos de GitHub. Genera instaladores NSIS y EXE portátiles y comprueba actualizaciones en GitHub Releases.
+
+La automatización de Apple Mail y Apple Calendar es exclusiva de macOS. El calendario de Outlook requiere un perfil de Outlook de escritorio. Flutter Windows usa SQLite local y notificaciones de Windows. Las integraciones de salud y la programación de correo en segundo plano dependen del sistema operativo.
 
 ## Datos y permisos
 
@@ -277,7 +291,7 @@ pnpm start
 
 ## Desarrollo y pruebas
 
-[Escritorio](desktop/) · [Interfaz React](src/) · [DSH](runtime/) · [Flutter](mobile/lib/) · [Pruebas](tests/). En macOS, instala las dependencias de escritorio y ejecuta estos comandos desde la raíz.
+[Escritorio](desktop/) · [Interfaz React](src/) · [DSH](runtime/) · [Flutter](mobile/lib/) · [Pruebas](tests/). Instala las dependencias de escritorio y ejecuta estos comandos desde la raíz. Compila Windows en Windows o mediante GitHub Actions.
 
 ```sh
 pnpm test

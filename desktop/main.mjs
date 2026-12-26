@@ -38,9 +38,25 @@ import { remoteRecovery } from "./remote-recovery.mjs";
 import { createProject } from "./new-project.mjs";
 import { realpath } from "node:fs/promises";
 import { runTurn } from "./harness.mjs";
+import electronUpdater from "electron-updater";
+import {
+  calendarEvents,
+  computer,
+  isMac,
+  nativeBinary,
+  openInternetAccounts,
+  platformName,
+  screenshot,
+  speak as platformSpeak,
+  startDictation,
+  transcribe,
+  voices,
+} from "./platform.mjs";
+
+const { autoUpdater } = electronUpdater;
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const native = join(root, "dist", "assistant-native");
+const native = nativeBinary(root);
 const index = join(root, "dist", "index.html");
 const home = join(app.getPath("userData"), "assistant");
 if (!app.requestSingleInstanceLock()) app.exit();
@@ -60,6 +76,27 @@ function start() {
     active,
     recording,
     speaker;
+  const setupUpdates = () => {
+    if (
+      !app.isPackaged ||
+      !(process.platform === "win32" || process.platform === "darwin")
+    )
+      return;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on("update-available", () =>
+      emit({ type: "update", value: "发现新版本，正在下载" }),
+    );
+    autoUpdater.on("update-downloaded", () => {
+      notify("AI Assistant", "新版本已下载，将在退出应用后安装", {
+        type: "update",
+      });
+    });
+    autoUpdater.on("error", (error) =>
+      emit({ type: "error", value: "更新检查失败 · " + error.message }),
+    );
+    void autoUpdater.checkForUpdates().catch(() => {});
+  };
   const preferences = () =>
     db.get("prefs") || { theme: "system", rate: 190, voice: "", speak: false };
   const model = () =>
@@ -93,8 +130,12 @@ function start() {
       minHeight: compact ? 130 : 580,
       show: false,
       frame: !compact,
-      titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 18, y: 18 },
+      ...(isMac
+        ? {
+            titleBarStyle: "hiddenInset",
+            trafficLightPosition: { x: 18, y: 18 },
+          }
+        : {}),
       alwaysOnTop: compact,
       resizable: !compact,
       backgroundColor: nativeTheme.shouldUseDarkColors ? "#18191c" : "#ffffff",
@@ -121,23 +162,23 @@ function start() {
     speaker?.kill();
     if (!text) return;
     const { voice, rate } = preferences();
-    speaker = spawn("/usr/bin/say", [
-      "-r",
-      String(rate),
-      ...(voice ? ["-v", voice] : []),
-    ]);
-    speaker.stdin.on("error", () => {});
-    speaker.stdin.end(text);
+    void platformSpeak(text, { voice, rate }).catch((error) =>
+      emit({
+        type: "error",
+        value: `${platformName} 语音播放失败 · ${error.message}`,
+      }),
+    );
   }
   async function dictate() {
     if (recording) {
-      recording.stdin.end("stop");
+      if (isMac) recording.stdin.end("stop");
+      else recording.kill();
       return;
     }
-    if (!(await systemPreferences.askForMediaAccess("microphone")))
+    if (isMac && !(await systemPreferences.askForMediaAccess("microphone")))
       throw Error("请允许麦克风权限");
     speak("");
-    const child = spawn(native, ["listen"]);
+    const child = startDictation(native);
     recording = child;
     emit({ type: "record", value: true });
     let output = "",
@@ -270,18 +311,13 @@ function start() {
       },
       capture: async (bundle, home) => {
         const path = join(home, randomUUID() + ".png");
-        await new Promise((resolve, reject) =>
-          execFile(
-            "/usr/sbin/screencapture",
-            ["-i", "-w", path],
-            { signal },
-            (e) => (e ? reject(e) : resolve()),
-          ),
-        );
+        await screenshot(path);
         if (!existsSync(path)) throw Error("已取消截图");
         shell.showItemInFolder(path);
         return path;
       },
+      platform: platformName,
+      computer: (request) => computer({ ...request, native }),
     });
     if (!chat.messages.some((m) => m.taskId === task.id))
       chat.messages.push({
@@ -476,9 +512,7 @@ function start() {
       case "mail":
         return inboxAction(db, safeStorage, data);
       case "internetAccounts":
-        return shell.openExternal(
-          "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension",
-        );
+        return openInternetAccounts();
       case "hotel":
         return shell.openExternal(hotelPage(data));
       case "consular":
@@ -690,13 +724,13 @@ function start() {
           args.push(selection.filePaths[0]);
         }
         try {
-          const { stdout } = await promisify(execFile)(native, args, {
-            timeout: action === "events" ? 60000 : 900000,
-            maxBuffer: 5 * 1024 * 1024,
-          });
-          return action === "events" ? JSON.parse(stdout) : stdout.trim();
+          return action === "events"
+            ? await calendarEvents(native)
+            : await transcribe(native, args[1]);
         } catch (e) {
-          throw Error(e.stderr?.slice(-300) || "系统服务不可用，请检查权限");
+          throw Error(
+            e.stderr?.slice(-300) || e.message || "系统服务不可用，请检查权限",
+          );
         }
       }
       case "state": {
@@ -744,6 +778,12 @@ function start() {
         if (!app.isPackaged) throw Error("请安装后设置登录启动");
         app.setLoginItemSettings({ openAtLogin: !!data });
         break;
+      case "updateCheck":
+        if (!app.isPackaged) return { available: false, reason: "开发模式" };
+        return autoUpdater.checkForUpdates();
+      case "updateInstall":
+        if (app.isPackaged) autoUpdater.quitAndInstall();
+        break;
       case "prefs":
         savePreferences(data);
         break;
@@ -752,11 +792,7 @@ function start() {
       case "speak":
         return speak(data);
       case "voices":
-        return new Promise((resolve) =>
-          execFile(native, ["voices"], (_, output) =>
-            resolve(output.trim().split("\n").filter(Boolean)),
-          ),
-        );
+        return voices(native);
       case "test":
         return testModel(safeStorage, data, item);
       case "model": {
@@ -931,7 +967,11 @@ function start() {
     quick.focus();
     quick.webContents.send("update", { type: "focus" });
   };
-  tray = new Tray(nativeImage.createEmpty());
+  tray = new Tray(
+    nativeImage.createFromDataURL(
+      "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><circle cx='8' cy='8' r='7' fill='%2312765c'/><circle cx='8' cy='8' r='3' fill='white'/></svg>",
+    ),
+  );
   tray.setTitle("✳︎");
   tray.setToolTip("AI Assistant");
   tray.setContextMenu(
@@ -961,4 +1001,5 @@ function start() {
   powerMonitor.on("resume", tick);
   setInterval(tick, 10000);
   tick();
+  setTimeout(setupUpdates, 15000);
 }
