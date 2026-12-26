@@ -23,7 +23,19 @@ jobs:
       - name: Build Electron renderer and platform adapter
         run: pnpm build
       - name: Run desktop tests
-        run: pnpm test
+        run: >-
+          pnpm exec node --test
+          tests/office.test.mjs
+          tests/organizer.test.mjs
+          tests/platform.test.mjs
+          tests/project-server.test.mjs
+          tests/queue.test.mjs
+          tests/reminders.test.mjs
+          tests/runtime.test.mjs
+          tests/store.test.mjs
+          tests/tools.test.mjs
+          tests/travel.test.mjs
+          tests/vacation.test.mjs
       - name: Check localized documentation
         run: node tests/check-languages.mjs
       - name: Package Windows installer
