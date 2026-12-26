@@ -149,6 +149,7 @@ export async function runApproved({
     const child = spawn(file, args, {
       cwd: root,
       detached: true,
+      shell: process.platform === "win32",
       stdio: ["ignore", "pipe", "pipe"],
       env: {
         ...env,
