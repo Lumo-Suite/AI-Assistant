@@ -15,7 +15,7 @@
 
 **Start with a morning briefing, turn meeting notes into tasks, review code from your phone and reconcile receipts after a trip.** AI Assistant connects your inbox, calendar, documents, personal finances and developer tools.
 
-The **Flutter app** handles daily planning, email and household finances on its own. Pair it with the **local-first AI agent** on your Mac, powered by DeepSeek DSH, to delegate coding tasks, review changes and check builds from your phone.
+The **Flutter app** handles daily planning, email and household finances on its own. Pair it with the **local-first AI agent** on your desktop, powered by DeepSeek DSH, to delegate coding tasks, review changes and check builds from your phone.
 
 [Quick start](#start) · [Feature directory](#features) · [Mobile guide](mobile/README.md) · [Issues](https://github.com/Lumo-Suite/AI-Assistant/issues)
 
@@ -62,11 +62,11 @@ The **Flutter app** handles daily planning, email and household finances on its 
 
 | Feature | What the assistant can do | Where |
 | --- | --- | --- |
-| **Tasks and reminders** | Add dated tasks in natural language, review the week, reschedule, complete or defer overdue items. | Mac, mobile |
+| **Tasks and reminders** | Add dated tasks in natural language, review the week, reschedule, complete or defer overdue items. | macOS, Windows, mobile |
 | **Bulk task entry** | Paste text or Markdown, preview dates, skip duplicates, import selected tasks and undo. | Mobile |
-| **Scheduled AI tasks** | Run a prompt once, daily or weekly. Inspect task history, pause or retry. | Mac |
-| **Daily briefing** | Review your agenda and mail. On mobile, add payments, budgets, trips and project progress. | Mac, mobile |
-| **Notification center** | Review items by source, snooze for an hour, dismiss for today or draft a request for your Mac. | Mobile |
+| **Scheduled AI tasks** | Run a prompt once, daily or weekly. Inspect task history, pause or retry. | macOS, Windows |
+| **Daily briefing** | Review your agenda and mail. On mobile, add payments, budgets, trips and project progress. | macOS, Windows, mobile |
+| **Notification center** | Review items by source, snooze for an hour, dismiss for today or draft a request for your desktop. | Mobile |
 | **Weather and commute** | Check Open-Meteo, plan departure from travel time and buffer, and open maps. Check travel times on selected Hong Kong routes. | Mobile |
 | **Rule builder** | Describe rules in Chinese or choose a template. Preview, deduplicate and add local tasks automatically. Inspect runs, retry or undo. | Mobile |
 | **12 automation triggers** | Large expenses, monthly reports, invoice matching, flight or hotel emails, card payments, renewals, meeting invitations, minutes, deliveries, failed builds and passport expiry. | Mobile |
@@ -79,13 +79,13 @@ Automatic task creation is off by default. Once enabled, checks run at launch an
 
 | Feature | What the assistant can do | Where |
 | --- | --- | --- |
-| **Multiple accounts** | Connect Gmail, Outlook, Microsoft 365 and custom IMAP accounts. Access Apple Mail on Mac. | Mac, mobile |
-| **Unified inbox** | Search across accounts, filter unread or starred mail and see which replies are outstanding. | Mac, mobile |
-| **Replies and summaries** | On Mac, extract tasks and deadlines and draft a reply with AI. On mobile, edit a local template and send via your mail app. | Mac, mobile |
-| **Follow-up deadlines** | Link a reminder to the source email, track whose turn it is to reply and close the follow-up. | Mac |
+| **Multiple accounts** | Connect Gmail, Outlook, Microsoft 365 and custom IMAP accounts. Access Apple Mail on the desktop. | macOS, Windows, mobile |
+| **Unified inbox** | Search across accounts, filter unread or starred mail and see which replies are outstanding. | macOS, Windows, mobile |
+| **Replies and summaries** | On desktop, extract tasks and deadlines and draft a reply with AI. On mobile, edit a local template and send via your mail app. | macOS, Windows, mobile |
+| **Follow-up deadlines** | Link a reminder to the source email, track whose turn it is to reply and close the follow-up. | macOS, Windows |
 | **Background mail sync** | Fetch new bills incrementally, refresh inbox previews and reservations and retry failed accounts. | Mobile |
-| **Calendar conflicts** | Read system calendars. Mobile also checks overlaps with read-only Google Calendar and Microsoft 365 access. | Mac, mobile |
-| **Meeting minutes** | Turn notes or transcripts recorded with permission into decisions, owners and deadlines. Review tasks before adding them. | Mac, mobile |
+| **Calendar conflicts** | Read system calendars. Mobile also checks overlaps with read-only Google Calendar and Microsoft 365 access. | macOS, Windows, mobile |
+| **Meeting minutes** | Turn notes or transcripts recorded with permission into decisions, owners and deadlines. Review tasks before adding them. | macOS, Windows, mobile |
 | **Reports and sharing** | Generate reports, preview them and share via the system menu or webhooks for Slack, Teams, Feishu, DingTalk and WeCom. | Mobile |
 
 [↑ Back to features](#features) · [Quick start](#start)
@@ -129,10 +129,10 @@ Automatic task creation is off by default. Once enabled, checks run at launch an
 
 | Feature | What the assistant can do | Where |
 | --- | --- | --- |
-| **Rail and air tickets** | Open 12306 or Ctrip searches, check confirmations, departure alerts and conflicts. Buy with the provider. | Mac |
+| **Rail and air tickets** | Open 12306 or Ctrip searches, check confirmations, departure alerts and conflicts. Buy with the provider. | macOS, Windows |
 | **Booking emails** | Extract structured flight, train and hotel reservations from inbox or EML. Opt in by sender to add eligible bookings automatically. | Mobile |
 | **Trip records** | Track flights, trains, hotels, transfers and rentals across time zones. Keep a history of changes and cancellations. Export ICS. Local edits leave provider bookings unchanged. | Mobile |
-| **Itineraries and hotels** | Plan daily activities, total hotel and activity costs, search Booking.com and set free cancellation reminders. | Mac |
+| **Itineraries and hotels** | Plan daily activities, total hotel and activity costs, search Booking.com and set free cancellation reminders. | macOS, Windows |
 | **Hotel booking** | Search and recheck eligible hold rates with Amadeus credentials. Confirm before submitting a reservation. | Mobile |
 | **Airport transfers** | Quote, book or request cancellation for eligible single-passenger private airport transfers via Amadeus. | Mobile |
 | **Rental cars** | Filter Getaround listings in six European cities by class, seats and budget. Monitor changes and log external bookings. | Mobile |
@@ -153,8 +153,8 @@ Amadeus uses a test environment by default. Live submissions can incur charges. 
 
 | Feature | What the assistant can do | Where |
 | --- | --- | --- |
-| **Long-term memory** | Save preferences, facts and projects. Search, edit and delete records. Resolve conflicting memories on Mac. | Mac, mobile |
-| **Document search** | Import Word, Excel, PowerPoint, text PDFs and plain text. Review content and grant citation access. Locate passages on Mac. | Mac, mobile |
+| **Long-term memory** | Save preferences, facts and projects. Search, edit and delete records. Resolve conflicting memories on the desktop. | macOS, Windows, mobile |
+| **Document search** | Import Word, Excel, PowerPoint, text PDFs and plain text. Review content and grant citation access. Locate passages on the desktop. | macOS, Windows, mobile |
 | **Web and Notion** | Import HTTPS pages and shared Notion pages as local snapshots. | Mobile |
 | **Office export** | Export record text as DOCX, XLSX, PPTX or PDF. | Mobile |
 | **Research alerts** | Track RSS, Atom and static web pages by keyword. Review changed passages, timestamps and source links. | Mobile |
@@ -206,8 +206,8 @@ Health records are for personal tracking. Check readings against the original re
 | **Tests and builds** | With host approval, run tests and verify Node.js, Android APK, unsigned iOS or macOS builds and artifact hashes. | Paired macOS / Windows |
 | **Undo and recovery** | Review and undo up to 20 recent project writes during a session. After restart, pair again to review, retry or discard interrupted jobs. | macOS, Windows |
 | **Web tables to CSV** | Choose a public static page and table number, preview the result and approve saving a CSV to the project. | Paired macOS / Windows |
-| **GitHub collaboration** | Use GitHub CLI to create issues, remote branches, draft PRs and review comments from pushed work. Approve each write on Mac. | Paired macOS / Windows |
-| **GitHub Actions** | See the latest 20 runs, monitor up to 8 simultaneously and receive completion alerts on Mac when allowed. | Paired macOS / Windows |
+| **GitHub collaboration** | Use GitHub CLI to create issues, remote branches, draft PRs and review comments from pushed work. Approve each write on the desktop. | Paired macOS / Windows |
+| **GitHub Actions** | See the latest 20 runs, monitor up to 8 simultaneously and receive completion alerts on the desktop when allowed. | Paired macOS / Windows |
 | **GitHub Pages** | With the workflow configured, preview URL, visibility, branch and commit. Approve deployment and track the run. | Paired macOS / Windows |
 | **Headless project server** | Pair with a Node.js host on a private LAN. Approve pairing, tests and builds in the terminal. | Server |
 
@@ -219,8 +219,8 @@ Health records are for personal tracking. Check readings against the original re
 
 | Feature | What the assistant can do | Where |
 | --- | --- | --- |
-| **Model settings** | Connect DeepSeek or an endpoint compatible with OpenAI Chat Completions, test it, configure vision and switch defaults. | Mac, web |
-| **Local web console** | Add mailboxes, renew access, remove connections, inspect jobs, cancel queued work and stop remote access in a short-lived session. | Mac, web |
+| **Model settings** | Connect DeepSeek or an endpoint compatible with OpenAI Chat Completions, test it, configure vision and switch defaults. | macOS, Windows, web |
+| **Local web console** | Add mailboxes, renew access, remove connections, inspect jobs, cancel queued work and stop remote access in a short-lived session. | macOS, Windows, web |
 | **Ledger lock and backup** | Set a separate password, export encrypted backups and review conflicts before merging or restoring. | Mobile |
 | **Device sync** | Verify fingerprints and sync both ways over LAN or exchange encrypted files. Review conflicts, deletions and linked entries. | Mobile |
 | **Background ledger sync** | Merge independent entries with a listening LAN peer when the OS permits. Password-locked ledgers require manual sync. | Mobile |

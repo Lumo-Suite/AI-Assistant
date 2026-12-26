@@ -15,7 +15,7 @@
 
 **Empieza el día con un resumen, convierte actas en tareas, revisa código desde el móvil y concilia gastos al volver de viaje.** AI Assistant conecta tu correo, calendario, documentos, finanzas personales y herramientas de desarrollo.
 
-Gestiona tareas, correo, finanzas y asuntos familiares desde el móvil. Vincúlalo a un Mac con **DeepSeek DSH** para delegar tareas de programación, revisar cambios y consultar los resultados de las pruebas.
+Gestiona tareas, correo, finanzas y asuntos familiares desde el móvil. Vincúlalo a un escritorio con **DeepSeek DSH** para delegar tareas de programación, revisar cambios y consultar los resultados de las pruebas.
 
 [Inicio rápido](#start) · [Catálogo de funciones](#features) · [Guía móvil](mobile/README.md) · [Incidencias](https://github.com/Lumo-Suite/AI-Assistant/issues)
 
@@ -62,10 +62,10 @@ Gestiona tareas, correo, finanzas y asuntos familiares desde el móvil. Vincúla
 
 | Función | Qué puede hacer el asistente | Dónde |
 | --- | --- | --- |
-| **Tareas y avisos** | Añade tareas con fecha en lenguaje natural, revisa la semana y aplaza o completa pendientes. | Mac y móvil |
+| **Tareas y avisos** | Añade tareas con fecha en lenguaje natural, revisa la semana y aplaza o completa pendientes. | macOS, Windows y móvil |
 | **Listas en bloque** | Pega texto o Markdown, comprueba fechas, omite duplicados, importa una selección y deshaz cambios. | Móvil |
-| **Tareas de IA programadas** | Ejecuta instrucciones una vez, a diario o cada semana. Consulta el historial, pausa o reintenta. | Mac |
-| **Resumen diario** | Revisa agenda y correo. En el móvil añade pagos, presupuestos, viajes y avance de proyectos. | Mac y móvil |
+| **Tareas de IA programadas** | Ejecuta instrucciones una vez, a diario o cada semana. Consulta el historial, pausa o reintenta. | macOS, Windows |
+| **Resumen diario** | Revisa agenda y correo. En el móvil añade pagos, presupuestos, viajes y avance de proyectos. | macOS, Windows y móvil |
 | **Centro de avisos** | Revisa por origen, aplaza una hora, oculta por hoy o prepara una petición para el Mac. | Móvil |
 | **Tiempo y trayecto** | Consulta Open-Meteo, calcula la salida con margen y abre mapas. Hay tiempos de tráfico para algunas rutas de Hong Kong. | Móvil |
 | **Reglas** | Describe la regla en chino o elige una plantilla. Previsualiza, evita duplicados, añade tareas locales y revisa, reintenta o deshaz ejecuciones. | Móvil |
@@ -79,13 +79,13 @@ La creación automática de tareas está desactivada inicialmente. Al activarla 
 
 | Función | Qué puede hacer el asistente | Dónde |
 | --- | --- | --- |
-| **Varias cuentas** | Conecta Gmail, Outlook, Microsoft 365 e IMAP personalizado. En Mac también puedes consultar Apple Mail. | Mac y móvil |
-| **Bandeja unificada** | Busca entre cuentas, filtra mensajes sin leer o destacados y controla respuestas pendientes. | Mac y móvil |
-| **Respuestas y resúmenes** | En Mac, extrae tareas y plazos y redacta con IA. En el móvil, edita plantillas locales y envía desde tu aplicación de correo. | Mac y móvil |
-| **Seguimiento** | Vincula un aviso al mensaje original, comprueba a quién le toca responder y cierra el seguimiento. | Mac |
+| **Varias cuentas** | Conecta Gmail, Outlook, Microsoft 365 e IMAP personalizado. En Mac también puedes consultar Apple Mail. | macOS, Windows y móvil |
+| **Bandeja unificada** | Busca entre cuentas, filtra mensajes sin leer o destacados y controla respuestas pendientes. | macOS, Windows y móvil |
+| **Respuestas y resúmenes** | En el escritorio, extrae tareas y plazos y redacta con IA. En el móvil, edita plantillas locales y envía desde tu aplicación de correo. | macOS, Windows y móvil |
+| **Seguimiento** | Vincula un aviso al mensaje original, comprueba a quién le toca responder y cierra el seguimiento. | macOS, Windows |
 | **Correo en segundo plano** | Recoge nuevas facturas, actualiza resúmenes y reservas y reintenta las cuentas que fallen. | Móvil |
-| **Conflictos de calendario** | Consulta calendarios del sistema. En el móvil detecta solapamientos con acceso de lectura a Google Calendar y Microsoft 365. | Mac y móvil |
-| **Actas** | Extrae decisiones, responsables y plazos de notas o transcripciones autorizadas. Revisa las tareas antes de añadirlas. | Mac y móvil |
+| **Conflictos de calendario** | Consulta calendarios del sistema. En el móvil detecta solapamientos con acceso de lectura a Google Calendar y Microsoft 365. | macOS, Windows y móvil |
+| **Actas** | Extrae decisiones, responsables y plazos de notas o transcripciones autorizadas. Revisa las tareas antes de añadirlas. | macOS, Windows y móvil |
 | **Informes y difusión** | Genera y revisa informes. Comparte por el sistema o mediante webhooks de Slack, Teams, Feishu, DingTalk y WeCom. | Móvil |
 
 [↑ Volver al catálogo](#features) · [Inicio rápido](#start)
@@ -129,10 +129,10 @@ La creación automática de tareas está desactivada inicialmente. Al activarla 
 
 | Función | Qué puede hacer el asistente | Dónde |
 | --- | --- | --- |
-| **Trenes y vuelos** | Busca en 12306 o Ctrip, revisa confirmaciones, avisos y conflictos. Compra con el proveedor. | Mac |
+| **Trenes y vuelos** | Busca en 12306 o Ctrip, revisa confirmaciones, avisos y conflictos. Compra con el proveedor. | macOS, Windows |
 | **Correos de reserva** | Extrae datos estructurados de vuelos, trenes y hoteles de la bandeja o EML. Autoriza por remitente la incorporación automática. | Móvil |
 | **Itinerarios** | Gestiona vuelos, trenes, hoteles, traslados y alquileres con sus horarios, cambios y cancelaciones. Exporta ICS. Los cambios locales no modifican la reserva externa. | Móvil |
-| **Rutas y hoteles** | Planifica actividades, suma costes, busca en Booking.com y fija avisos de cancelación gratuita. | Mac |
+| **Rutas y hoteles** | Planifica actividades, suma costes, busca en Booking.com y fija avisos de cancelación gratuita. | macOS, Windows |
 | **Reservas de hotel** | Con credenciales de Amadeus, busca y reconfirma tarifas que admitan reserva temporal antes de enviar la solicitud. | Móvil |
 | **Traslados** | Consulta, reserva o solicita cancelar traslados privados directos entre aeropuertos para una persona con Amadeus. | Móvil |
 | **Alquiler de coches** | Filtra Getaround en seis ciudades europeas por tipo, plazas y presupuesto. Sigue cambios y registra reservas externas. | Móvil |
@@ -153,8 +153,8 @@ Amadeus usa el entorno de pruebas de forma predeterminada. Las reservas reales p
 
 | Función | Qué puede hacer el asistente | Dónde |
 | --- | --- | --- |
-| **Memoria a largo plazo** | Guarda, busca, edita y elimina preferencias, hechos y proyectos. Revisa contradicciones en Mac. | Mac y móvil |
-| **Búsqueda documental** | Importa Word, Excel, PowerPoint, PDF con texto y texto plano. Controla las citas y localiza fragmentos en Mac. | Mac y móvil |
+| **Memoria a largo plazo** | Guarda, busca, edita y elimina preferencias, hechos y proyectos. Revisa contradicciones en el escritorio. | macOS, Windows y móvil |
+| **Búsqueda documental** | Importa Word, Excel, PowerPoint, PDF con texto y texto plano. Controla las citas y localiza fragmentos en el escritorio. | macOS, Windows y móvil |
 | **Web y Notion** | Guarda copias locales de páginas HTTPS y páginas compartidas de Notion. | Móvil |
 | **Exportación** | Exporta el texto de un registro a DOCX, XLSX, PPTX o PDF. | Móvil |
 | **Seguimiento de fuentes** | Sigue RSS, Atom y páginas estáticas por palabras clave. Consulta cambios, fechas y enlaces originales. | Móvil |
@@ -199,7 +199,7 @@ Los registros de salud son para seguimiento personal. Contrasta los valores con 
 
 | Función | Qué puede hacer el asistente | Dónde |
 | --- | --- | --- |
-| **Vinculación** | Escanea el QR en una red de confianza y cambia de equipo, proyecto o borrador. También puedes conectar al Mac desde el navegador móvil. | escritorio vinculado |
+| **Vinculación** | Escanea el QR en una red de confianza y cambia de equipo, proyecto o borrador. También puedes conectar al escritorio desde el navegador móvil. | escritorio vinculado |
 | **Nuevo proyecto** | Crea un ejemplo Node.js con pruebas, scripts de compilación y repositorio Git local. | macOS, Windows |
 | **Cambios de código** | Solicita cambios en el proyecto elegido, revisa diferencias línea a línea y acepta o rechaza escrituras. | escritorio vinculado |
 | **Cola** | Añade hasta 10 tareas en espera por proyecto, consulta registros, cancela pendientes y reintenta fallos. | escritorio vinculado |
@@ -219,8 +219,8 @@ Los registros de salud son para seguimiento personal. Contrasta los valores con 
 
 | Función | Qué puede hacer el asistente | Dónde |
 | --- | --- | --- |
-| **Modelos** | Conecta DeepSeek o una API compatible con OpenAI Chat Completions, prueba la conexión, configura visión y cambia de modelo predeterminado. | Mac y web |
-| **Panel local** | Añade cuentas, renueva permisos, elimina conexiones, consulta tareas, cancela pendientes y detén el acceso remoto en una sesión temporal. | Mac y web |
+| **Modelos** | Conecta DeepSeek o una API compatible con OpenAI Chat Completions, prueba la conexión, configura visión y cambia de modelo predeterminado. | macOS, Windows y web |
+| **Panel local** | Añade cuentas, renueva permisos, elimina conexiones, consulta tareas, cancela pendientes y detén el acceso remoto en una sesión temporal. | macOS, Windows y web |
 | **Protección del registro** | Establece una contraseña independiente, exporta copias cifradas y revisa conflictos antes de combinar o restaurar. | Móvil |
 | **Sincronización** | Verifica huellas y sincroniza en ambos sentidos por LAN o mediante archivos cifrados. Revisa conflictos, eliminaciones y registros vinculados. | Móvil |
 | **Registro financiero en segundo plano** | Combina operaciones independientes con un equipo en espera en la red cuando el sistema lo permita. Los registros con contraseña requieren sincronización manual. | Móvil |

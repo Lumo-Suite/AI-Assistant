@@ -231,6 +231,12 @@ export async function computer({
       );
       return "已输入";
     }
+    if (op === "new") {
+      await powershell(
+        "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^n')",
+      );
+      return "已请求新建";
+    }
     if (op === "click") {
       const script =
         'Add-Type @\'\nusing System; using System.Runtime.InteropServices;\npublic static class Input { [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint data, UIntPtr extra); }\n\'@; ' +

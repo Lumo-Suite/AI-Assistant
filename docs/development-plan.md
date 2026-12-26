@@ -2,6 +2,12 @@
 
 基线为 2026 年 12 月 18 日工作区的 Beta 16。版本号表示目标交付批次，未通过验收的项目保留在清单中。P0 先建设日常使用所需的提醒、财务、自动化与记忆，P1 在此基础上扩展行业接口和设备协作。
 
+## Windows 桌面端验收状态
+
+Windows 已从工程占位升级为正式支持的 Electron 桌面端。当前实现包括 DSH 与本地模型会话、文件和图片分析、PowerShell 语音与听写、截图、窗口查看、键盘鼠标控制、系统托盘、开机启动、全局快捷键、系统通知、Outlook 日历、IMAP/Gmail/Outlook/Microsoft 365 邮件工作台、手机远程配对、AI 编程、测试、构建、GitHub 协作、NSIS 安装包、便携 EXE、GitHub Releases 自动更新和 Windows Flutter 客户端。
+
+验收证据包括 `pnpm build`、完整 Node 测试 49 项、管理端测试 3 项、桌面 smoke 测试、Flutter 静态分析、Flutter Web 构建，以及 GitHub Actions `windows-latest` 上的跨平台测试、NSIS 打包和 `flutter build windows --release`。Windows 工作流会跳过依赖 Apple 构建目录或 macOS 专用浏览器的历史测试，并运行适用于 Windows 的测试集合。Apple Mail、Apple Calendar 和 Apple 原生音频文件转写继续属于 macOS 专属能力。Outlook 日历需要桌面版 Outlook 配置文件。
+
 ## 实施顺序
 
 | 阶段 | 入口与工作包 | 前置依赖 | 验收场景 |
