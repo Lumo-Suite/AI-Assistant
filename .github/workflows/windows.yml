@@ -38,6 +38,10 @@ jobs:
           tests/vacation.test.mjs
       - name: Check localized documentation
         run: node tests/check-languages.mjs
+      - name: Launch Electron Windows smoke test
+        env:
+          ASSISTANT_MOCK_KEYCHAIN: "1"
+        run: pnpm smoke
       - name: Package Windows installer
         run: pnpm exec electron-builder --win nsis --x64 --publish never
       - uses: subosito/flutter-action@v2
