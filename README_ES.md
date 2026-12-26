@@ -199,16 +199,16 @@ Los registros de salud son para seguimiento personal. Contrasta los valores con 
 
 | Función | Qué puede hacer el asistente | Dónde |
 | --- | --- | --- |
-| **Vinculación** | Escanea el QR en una red de confianza y cambia de equipo, proyecto o borrador. También puedes conectar al Mac desde el navegador móvil. | Mac vinculado |
-| **Nuevo proyecto** | Crea un ejemplo Node.js con pruebas, scripts de compilación y repositorio Git local. | Mac |
-| **Cambios de código** | Solicita cambios en el proyecto elegido, revisa diferencias línea a línea y acepta o rechaza escrituras. | Mac vinculado |
-| **Cola** | Añade hasta 10 tareas en espera por proyecto, consulta registros, cancela pendientes y reintenta fallos. | Mac vinculado |
-| **Pruebas y compilación** | Con aprobación del equipo, ejecuta pruebas y comprueba artefactos y hashes de Node.js, APK Android, iOS sin firmar y macOS. | Mac vinculado |
-| **Recuperación** | Revisa y revierte hasta 20 escrituras recientes durante la sesión. Tras reiniciar, vuelve a vincular para revisar, reintentar o descartar tareas. | Mac |
-| **Tablas web a CSV** | Elige una página estática pública y el número de tabla, revisa el resultado y autoriza guardar el CSV. | Mac vinculado |
-| **Colaboración en GitHub** | Crea incidencias, ramas remotas, borradores de PR y comentarios con GitHub CLI sobre cambios publicados. Autoriza cada escritura en el Mac. | Mac vinculado |
-| **GitHub Actions** | Consulta las últimas 20 ejecuciones y sigue hasta 8 a la vez con avisos de finalización en Mac si están permitidos. | Mac vinculado |
-| **GitHub Pages** | Configura el flujo y comprueba URL, visibilidad, rama y commit. Autoriza la publicación y sigue la ejecución. | Mac vinculado |
+| **Vinculación** | Escanea el QR en una red de confianza y cambia de equipo, proyecto o borrador. También puedes conectar al Mac desde el navegador móvil. | escritorio vinculado |
+| **Nuevo proyecto** | Crea un ejemplo Node.js con pruebas, scripts de compilación y repositorio Git local. | macOS, Windows |
+| **Cambios de código** | Solicita cambios en el proyecto elegido, revisa diferencias línea a línea y acepta o rechaza escrituras. | escritorio vinculado |
+| **Cola** | Añade hasta 10 tareas en espera por proyecto, consulta registros, cancela pendientes y reintenta fallos. | escritorio vinculado |
+| **Pruebas y compilación** | Con aprobación del equipo, ejecuta pruebas y comprueba artefactos y hashes de Node.js, APK Android, iOS sin firmar y macOS. | escritorio vinculado |
+| **Recuperación** | Revisa y revierte hasta 20 escrituras recientes durante la sesión. Tras reiniciar, vuelve a vincular para revisar, reintentar o descartar tareas. | macOS, Windows |
+| **Tablas web a CSV** | Elige una página estática pública y el número de tabla, revisa el resultado y autoriza guardar el CSV. | escritorio vinculado |
+| **Colaboración en GitHub** | Crea incidencias, ramas remotas, borradores de PR y comentarios con GitHub CLI sobre cambios publicados. Autoriza cada escritura en el equipo anfitrión. | escritorio vinculado |
+| **GitHub Actions** | Consulta las últimas 20 ejecuciones y sigue hasta 8 a la vez con avisos de finalización en Mac si están permitidos. | escritorio vinculado |
+| **GitHub Pages** | Configura el flujo y comprueba URL, visibilidad, rama y commit. Autoriza la publicación y sigue la ejecución. | escritorio vinculado |
 | **Servidor sin interfaz** | Vincula un servidor Node.js en la red local. Autoriza la vinculación, pruebas y compilaciones desde el terminal. | Servidor |
 
 [Servidor de proyectos](desktop/project-server.mjs) · [Flujo de publicación](desktop/assistant-pages.yml)

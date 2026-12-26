@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { manifest, managerPath, runApproved } from "./verify.mjs";
+import { samePath } from "./path.mjs";
 
 const targets = {
   android: {
@@ -33,6 +34,11 @@ const targets = {
     args: ["build", "macos", "--release", "--no-tree-shake-icons"],
     directory: "build/macos/Build/Products/Release",
   },
+  windows: {
+    label: "Windows 应用",
+    args: ["build", "windows", "--release"],
+    directory: "build/windows/x64/runner/Release",
+  },
   node: { label: "Node 项目", args: ["run", "build"], directory: "dist" },
 };
 
@@ -40,7 +46,7 @@ async function regular(root, path) {
   const file = join(root, path);
   const stat = await lstat(file, { bigint: true });
   if (
-    (await realpath(file)) !== file ||
+    !samePath(await realpath(file), file) ||
     stat.isSymbolicLink() ||
     (stat.isFile() && stat.nlink !== 1n)
   )
@@ -127,6 +133,12 @@ export async function outputs(root, key) {
             .map((bin) => folder + "/" + bin.name),
         ]);
       }
+      if (
+        key === "windows" &&
+        entry.isFile() &&
+        /\.(exe|dll)$/i.test(entry.name)
+      )
+        paths.push(directory + "/" + entry.name);
     }
   }
   for (const [framework, binaries] of bundles)
@@ -214,7 +226,7 @@ export async function buildProject({
   if (!(await approve(details))) throw Error("Mac 已拒绝构建");
   signal.throwIfAborted();
   const initial = await outputs(root, target);
-  if ((await realpath(root)) !== root || (await config()).raw !== plan.raw)
+  if (!samePath(await realpath(root), root) || (await config()).raw !== plan.raw)
     throw Error("构建清单已变化，请重新确认");
   const env = {};
   for (const name of [

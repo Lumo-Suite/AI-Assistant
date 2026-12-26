@@ -199,16 +199,16 @@ Health records are for personal tracking. Check readings against the original re
 
 | Feature | What the assistant can do | Where |
 | --- | --- | --- |
-| **Pair computers** | Scan a QR code on a trusted network. Switch between paired machines, projects and drafts. A phone browser can also connect to the Mac. | Paired Mac |
-| **Project setup** | Create a Node.js starter with tests, build scripts and a local Git repository. | Mac |
-| **AI code changes** | Request changes in a selected project, review diffs line by line and accept or reject writes. | Paired Mac |
-| **Task queue** | Queue up to 10 more tasks per project, inspect logs, cancel pending work and retry failures. | Paired Mac |
-| **Tests and builds** | With host approval, run tests and verify Node.js, Android APK, unsigned iOS or macOS builds and artifact hashes. | Paired Mac |
-| **Undo and recovery** | Review and undo up to 20 recent project writes during a session. After restart, pair again to review, retry or discard interrupted jobs. | Mac |
-| **Web tables to CSV** | Choose a public static page and table number, preview the result and approve saving a CSV to the project. | Paired Mac |
-| **GitHub collaboration** | Use GitHub CLI to create issues, remote branches, draft PRs and review comments from pushed work. Approve each write on Mac. | Paired Mac |
-| **GitHub Actions** | See the latest 20 runs, monitor up to 8 simultaneously and receive completion alerts on Mac when allowed. | Paired Mac |
-| **GitHub Pages** | With the workflow configured, preview URL, visibility, branch and commit. Approve deployment and track the run. | Paired Mac |
+| **Pair computers** | Scan a QR code on a trusted network. Switch between paired machines, projects and drafts. A phone browser can also connect to the host. | Paired macOS / Windows |
+| **Project setup** | Create a Node.js starter with tests, build scripts and a local Git repository. | macOS, Windows |
+| **AI code changes** | Request changes in a selected project, review diffs line by line and accept or reject writes. | Paired macOS / Windows |
+| **Task queue** | Queue up to 10 more tasks per project, inspect logs, cancel pending work and retry failures. | Paired macOS / Windows |
+| **Tests and builds** | With host approval, run tests and verify Node.js, Android APK, unsigned iOS or macOS builds and artifact hashes. | Paired macOS / Windows |
+| **Undo and recovery** | Review and undo up to 20 recent project writes during a session. After restart, pair again to review, retry or discard interrupted jobs. | macOS, Windows |
+| **Web tables to CSV** | Choose a public static page and table number, preview the result and approve saving a CSV to the project. | Paired macOS / Windows |
+| **GitHub collaboration** | Use GitHub CLI to create issues, remote branches, draft PRs and review comments from pushed work. Approve each write on Mac. | Paired macOS / Windows |
+| **GitHub Actions** | See the latest 20 runs, monitor up to 8 simultaneously and receive completion alerts on Mac when allowed. | Paired macOS / Windows |
+| **GitHub Pages** | With the workflow configured, preview URL, visibility, branch and commit. Approve deployment and track the run. | Paired macOS / Windows |
 | **Headless project server** | Pair with a Node.js host on a private LAN. Approve pairing, tests and builds in the terminal. | Server |
 
 [Project server](desktop/project-server.mjs) · [Pages workflow](desktop/assistant-pages.yml)

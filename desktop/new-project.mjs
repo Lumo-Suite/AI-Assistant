@@ -42,7 +42,7 @@ export async function createProject(folder) {
   };
   for (const [path, content] of Object.entries(files))
     await writeFile(join(root, path), content, { flag: "wx" });
-  await promisify(execFile)("/usr/bin/git", [
+  await promisify(execFile)(process.platform === "win32" ? "git.exe" : "git", [
     "init",
     "--quiet",
     "--initial-branch=main",

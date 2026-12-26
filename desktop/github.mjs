@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { actionMonitor } from "./actions.mjs";
+import { samePath } from "./path.mjs";
 
 const execute = promisify(execFile);
 const trim = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
@@ -23,16 +24,17 @@ function field(value, max) {
 }
 
 export async function githubRepository(root) {
-  if (!root || (await realpath(root)) !== root)
+  if (!root || !samePath(await realpath(root), root))
     throw Error("请选择 GitHub 项目根目录");
+  const gitBinary = process.platform === "win32" ? "git.exe" : "git";
   const git = async (args) => {
     try {
-      const { stdout } = await execute("/usr/bin/git", ["-C", root, ...args], {
+      const { stdout } = await execute(gitBinary, ["-C", root, ...args], {
         timeout: 5000,
         maxBuffer: 16384,
         env: {
           HOME: homedir(),
-          PATH: "/usr/bin:/bin",
+          PATH: process.env.PATH,
           GIT_TERMINAL_PROMPT: "0",
         },
       });
@@ -61,7 +63,7 @@ export async function githubRepository(root) {
 
 // Keep GitHub authentication inside the local CLI. Send payloads via stdin.
 async function githubApi(endpoint, body, signal) {
-  let cli;
+  let cli = process.platform === "win32" ? "gh.exe" : undefined;
   for (const path of [
     "/opt/homebrew/bin/gh",
     "/usr/local/bin/gh",
@@ -77,7 +79,7 @@ async function githubApi(endpoint, body, signal) {
       break;
     }
   }
-  if (!cli) throw Error("请在 Mac 安装并登录 GitHub CLI");
+  if (!cli) throw Error("请安装并登录 GitHub CLI");
   const args = ["api", "--hostname", "github.com", endpoint];
   if (endpoint.endsWith("/dispatches"))
     args.push("-H", "X-GitHub-Api-Version: 2026-03-10");

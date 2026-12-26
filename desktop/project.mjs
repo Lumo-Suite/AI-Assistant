@@ -13,6 +13,7 @@ import { join, dirname, basename, extname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createPatch } from "diff";
 import { runTurn } from "./harness.mjs";
+import { samePath } from "./path.mjs";
 
 const excluded = new Set([
   "node_modules",
@@ -50,7 +51,7 @@ async function target(root, path, allowMissing = false) {
       if (
         info.isSymbolicLink() ||
         (info.isFile() && info.nlink > 1) ||
-        (await realpath(current)) !== current
+        !samePath(await realpath(current), current)
       )
         throw Error("项目链接不可用");
     } catch (error) {
@@ -94,7 +95,7 @@ export async function projectAction(
     (op !== "write" || !/^table-[a-f0-9-]{36}\.csv$/i.test(path))
   )
     throw Error("表格路径无效");
-  if ((await realpath(root)) !== root) throw Error("项目目录已变化");
+  if (!samePath(await realpath(root), root)) throw Error("项目目录已变化");
   const file = await target(root, path, op === "write" || op === "mkdir");
   if (op === "list")
     return (await readdir(file, { withFileTypes: true }))
@@ -172,7 +173,7 @@ export async function projectAction(
 export async function verifyTable(root, path, text) {
   if (
     !/^table-[a-f0-9-]{36}\.csv$/i.test(path) ||
-    (await realpath(root)) !== root
+    !samePath(await realpath(root), root)
   )
     throw Error("项目目录或路径已变化");
   const actual = await readCode(await target(root, path), true);
@@ -184,7 +185,7 @@ export async function revertEdit({ root, signal, approve }, edit) {
   const { path, kind, before, after } = edit;
   const check = async () => {
     signal.throwIfAborted();
-    if ((await realpath(root)) !== root) throw Error("项目目录已变化");
+    if (!samePath(await realpath(root), root)) throw Error("项目目录已变化");
     const file = await target(root, path);
     if (kind === "directory") {
       const current = await lstat(file);

@@ -4,6 +4,7 @@ import { constants } from "node:fs";
 import { join, delimiter } from "node:path";
 import { homedir } from "node:os";
 import { stripVTControlCharacters } from "node:util";
+import { samePath } from "./path.mjs";
 
 const diagnoses = [
   [
@@ -55,7 +56,7 @@ export async function manifest(root, script = "test") {
   if (
     !stat?.isFile() ||
     stat.size > 1024 * 1024 ||
-    (await realpath(file)) !== file
+    !samePath(await realpath(file), file)
   )
     throw Error("项目根目录缺少可用的 package.json");
   const raw = await readFile(file, "utf8");
@@ -89,9 +90,12 @@ export async function managerPath(manager) {
     ...nvm
       .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
       .map((v) => join(versions, v, "bin")),
-  ].filter((p) => p.startsWith("/"));
+  ];
   for (const path of roots) {
-    const file = join(path, manager);
+    const file = join(
+      path,
+      process.platform === "win32" ? `${manager}.cmd` : manager,
+    );
     if (
       await access(file, constants.X_OK).then(
         () => true,
